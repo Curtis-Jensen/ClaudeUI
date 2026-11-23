@@ -207,23 +207,23 @@ describe('FileEditBody — Explain summary', () => {
     it('counts down to the timeout', () => {
       render(<FileEditBody {...baseProps({})} />)
       expect(screen.getByTestId('FileEditBody.explain.loading')).toHaveTextContent(
-        '90s until timeout'
+        '15s until timeout'
       )
       act(() => {
         vi.advanceTimersByTime(3000)
       })
       expect(screen.getByTestId('FileEditBody.explain.loading')).toHaveTextContent(
-        '87s until timeout'
+        '12s until timeout'
       )
     })
 
     it('gives up on its own if the app never answers', () => {
       render(<FileEditBody {...baseProps({})} />)
       act(() => {
-        vi.advanceTimersByTime(95_000)
+        vi.advanceTimersByTime(20_000)
       })
       expect(screen.getByTestId('FileEditBody.explain.error')).toHaveTextContent(
-        'No reply from the app after 95s'
+        'No reply from the app after 20s'
       )
       expect(screen.getByTestId('FileEditBody.explain.log')).toHaveTextContent('gave up waiting')
     })
