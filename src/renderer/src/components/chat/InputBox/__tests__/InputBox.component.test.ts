@@ -33,6 +33,7 @@ import {
   useVoiceNoticeStore,
   voiceNoticeFor
 } from '../../../../lib/voice/voice-notice'
+import { beginDictation, resetDictationForTests } from '../../../../lib/voice/dictation'
 import {
   applyVoicePackStatus,
   resetVoicePackStoreForTests,
@@ -1727,6 +1728,98 @@ describe('InputBox FC — rendered', () => {
         setStatus('running')
       })
       expect(usePromptSuggestions.getState().bySession[FC_ROUTE]).toBeUndefined()
+    })
+  })
+
+  // What is said lands where the caret was when the recording started, and words typed
+  // while talking stay in order among the spoken ones (`lib/voice/dictation.ts`).
+  describe('dictation lands at the caret and mixes with typing', () => {
+    const route = (): string => FC_ROUTE
+    const setVoice = (voiceState: 'idle' | 'recording' | 'processing', interim = ''): void => {
+      const store = useSessionStore.getState()
+      store.setVoiceState(route(), voiceState)
+      store.setVoiceInterimTranscript(route(), interim)
+    }
+    /** The speaker types into the box: it now holds `value`, caret at `caret`. */
+    const typeInto = (value: string, caret: number): void =>
+      viewProps.onInput({
+        target: { value, selectionStart: caret, style: {} }
+      } as unknown as React.ChangeEvent<HTMLTextAreaElement>)
+
+    beforeEach(() => resetDictationForTests())
+
+    it('shows the live transcript inserted at the anchor, not at the end', async () => {
+      useSessionStore.getState().setDraftText('fix the bug')
+      renderFC()
+      beginDictation(route(), 7)
+      await act(async () => setVoice('recording', 'login'))
+      expect(viewProps.displayValue).toBe('fix the login bug')
+      expect(viewProps.text).toBe('fix the bug')
+    })
+
+    it('the final transcript is written into the draft at the anchor', async () => {
+      useSessionStore.getState().setDraftText('fix the bug')
+      renderFC()
+      beginDictation(route(), 7)
+      await act(async () => setVoice('recording', 'logn'))
+      await act(async () => {
+        useSessionStore.getState().appendVoiceTranscript(route(), 'login', true)
+        setVoice('idle')
+      })
+      expect(useSessionStore.getState().sessions[route()].draftText).toBe('fix the login bug')
+      expect(viewProps.displayValue).toBe('fix the login bug')
+    })
+
+    it('a word typed mid-sentence stays between the words said before and after it', async () => {
+      renderFC()
+      beginDictation(route(), 0)
+      await act(async () => setVoice('recording', 'send it to'))
+      expect(viewProps.displayValue).toBe('send it to')
+
+      await act(async () => typeInto('send it to Xiaoyu', 17))
+      expect(viewProps.displayValue).toBe('send it to Xiaoyu')
+      // Typed words are not the draft's yet: they belong to the recording.
+      expect(viewProps.text).toBe('')
+
+      await act(async () => setVoice('recording', 'send it to by Friday'))
+      expect(viewProps.displayValue).toBe('send it to Xiaoyu by Friday')
+
+      await act(async () => {
+        useSessionStore.getState().appendVoiceTranscript(route(), 'Send it to, by Friday.', true)
+        setVoice('idle')
+      })
+      expect(useSessionStore.getState().sessions[route()].draftText).toBe(
+        'Send it to, Xiaoyu by Friday.'
+      )
+    })
+
+    it('typing before the dictated words moves them along', async () => {
+      useSessionStore.getState().setDraftText('fix the bug')
+      renderFC()
+      beginDictation(route(), 7)
+      await act(async () => setVoice('recording', 'login'))
+      await act(async () => typeInto('now fix the login bug', 4))
+      expect(viewProps.displayValue).toBe('now fix the login bug')
+      expect(viewProps.text).toBe('now fix the bug')
+    })
+
+    it('typed words are kept when the recording ends without a final transcript', async () => {
+      renderFC()
+      beginDictation(route(), 0)
+      await act(async () => setVoice('recording', 'send it to'))
+      await act(async () => typeInto('send it to Xiaoyu', 17))
+      // The state going idle leaves the last preview in place; it is committed with the typing.
+      await act(async () => useSessionStore.getState().setVoiceState(route(), 'idle'))
+      expect(useSessionStore.getState().sessions[route()].draftText).toBe('send it to Xiaoyu')
+    })
+
+    it('a recording from another client still appends at the end', async () => {
+      useSessionStore.getState().setDraftText('hello')
+      renderFC()
+      await act(async () => {
+        useSessionStore.getState().appendVoiceTranscript(route(), 'world', true)
+      })
+      expect(useSessionStore.getState().sessions[route()].draftText).toBe('hello world')
     })
   })
 

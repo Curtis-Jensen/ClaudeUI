@@ -1,4 +1,4 @@
-import { useRef, useCallback, useEffect, useMemo, useState } from 'react'
+import { useRef, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import {
   useSessionStore,
@@ -24,6 +24,22 @@ import {
   showVoiceNotice,
   useVoiceNotice
 } from '../../../lib/voice/voice-notice'
+import {
+  applyEdit,
+  beginDictation,
+  clearLandedCaret,
+  commitDictation,
+  layoutOf,
+  locate,
+  noteLandedCaret,
+  place,
+  setDictation,
+  takeDictation,
+  useDictation,
+  useLandedCaret,
+  type Caret,
+  type Layout
+} from '../../../lib/voice/dictation'
 import { outcomeOf, voiceNoticeView } from '../../../lib/voice/voice-pack-notice'
 import {
   cancelVoicePackInstall,
@@ -215,6 +231,40 @@ function reportVoiceError(routingId: string, err: unknown): void {
 }
 
 /** Subscribe to the live microphone level — the ring reads it without re-rendering. */
+/**
+ * What an edit did to the box: `prev[p, r)` became `ins`. `caret` is where the
+ * caret is after the edit — the end of what was inserted when typing or pasting,
+ * the start of what was removed when deleting — which settles which of several
+ * identical runs of characters the edit hit.
+ */
+function editRegion(
+  prev: string,
+  next: string,
+  caret: number
+): { p: number; r: number; ins: string } {
+  let end = caret
+  let tail = next.length - end
+  if (!(tail >= 0 && tail <= prev.length && prev.endsWith(next.slice(end)))) {
+    tail = 0
+    while (
+      tail < prev.length &&
+      tail < next.length &&
+      prev[prev.length - 1 - tail] === next[next.length - 1 - tail]
+    ) {
+      tail++
+    }
+    end = next.length - tail
+  }
+  const r = prev.length - tail
+  const limit = Math.min(r, end)
+  let p = 0
+  while (p < limit && prev[p] === next[p]) p++
+  return { p, r, ins: next.slice(p, end) }
+}
+
+/** A caret that was typed in rides the live edge again after this long without a keystroke. */
+const DICTATION_CARET_RESUME_MS = 1500
+
 function subscribeVoiceLevel(listener: (level: number) => void): () => void {
   return voiceController().onLevel(listener)
 }
@@ -562,6 +612,8 @@ export function InputBox(): React.JSX.Element {
   const voiceState = useActiveSession((s) => s.voiceState) as VoiceStateType
   const suggestionShown = !!suggestion && text === '' && !isRunning && voiceState === 'idle'
   const voiceInterimTranscript = useActiveSession((s) => s.voiceInterimTranscript)
+  const dictation = useDictation(activeSessionId)
+  const landedCaret = useLandedCaret(activeSessionId)
   const clearVoiceTranscript = useSessionStore((s) => s.clearVoiceTranscript)
 
   // Load models with one getEngineModels(engineId) request PER ENGINE, each
@@ -861,6 +913,18 @@ export function InputBox(): React.JSX.Element {
   const [voiceSilent, setVoiceSilent] = useState(false)
   /** Numbers each press, so a release-then-repress during one spawn starts once. */
   const voicePressRef = useRef(0)
+  /**
+   * Where the caret is within a recording's composition, as something that
+   * survives the box being re-composed under it (see `lib/voice/dictation.ts`).
+   * Null = riding the live edge, the end of what has been said so far.
+   */
+  const dictationCaretRef = useRef<Caret | null>(null)
+  /** The speaker moved the caret by hand (click, arrows): it stays put, never rides the edge. */
+  const dictationCaretHeldRef = useRef(false)
+  /** When the speaker last typed: a typed-in caret rides the edge again after a pause. */
+  const dictationTypedAtRef = useRef(0)
+  /** The caret offset the box was last put at, to tell our own moves from the speaker's. */
+  const dictationExpectedRef = useRef(-1)
 
   const handleVoiceStart = useCallback(async () => {
     if (!activeSessionId || isDisabled || harnessBlocked || voiceState !== 'idle') return
@@ -871,6 +935,12 @@ export function InputBox(): React.JSX.Element {
     voiceHeldRef.current = true
     setVoiceHeld(true)
     setVoiceSilent(false)
+    // What is said lands where the caret is now.
+    dictationCaretRef.current = null
+    dictationCaretHeldRef.current = false
+    const box = textareaRef.current
+    const length = box?.value.length ?? 0
+    beginDictation(activeSessionId, Math.min(box?.selectionStart ?? length, length))
     try {
       await ensureSession()
     } catch (err) {
@@ -1039,14 +1109,44 @@ export function InputBox(): React.JSX.Element {
     if (error) showVoiceNotice(activeSessionId, error, 'warn')
   }, [activeSessionId])
 
+  // The recording is over and nothing final landed (cancelled, failed, or the engine
+  // only ever sent a preview): what was previewed, and any words typed meanwhile,
+  // still go into the draft where the recording was anchored. A press that is still
+  // starting is `voiceHeld` with the state not yet moved — not over.
   useEffect(() => {
-    if (voiceInterimTranscript && voiceState === 'idle' && activeSessionId) {
-      const existing = text.trimEnd()
-      setText(existing ? existing + ' ' + voiceInterimTranscript : voiceInterimTranscript)
-      clearVoiceTranscript(activeSessionId)
-      textareaRef.current?.focus()
+    if (!activeSessionId || voiceState !== 'idle') return
+    if (dictation ? voiceHeld : !voiceInterimTranscript) return
+    takeDictation(activeSessionId)
+    const done = commitDictation(
+      text,
+      dictation ?? { anchor: text.length, splices: [] },
+      voiceInterimTranscript
+    )
+    setText(done.text)
+    clearVoiceTranscript(activeSessionId)
+    noteLandedCaret(activeSessionId, done.caret)
+    if (voiceInterimTranscript) textareaRef.current?.focus()
+  }, [
+    voiceState,
+    voiceHeld,
+    dictation,
+    voiceInterimTranscript,
+    activeSessionId,
+    clearVoiceTranscript,
+    text,
+    setText
+  ])
+
+  // A transcript just landed in the draft: the caret goes to the end of what was said.
+  useLayoutEffect(() => {
+    if (landedCaret === undefined || !activeSessionId) return
+    const el = textareaRef.current
+    if (el) {
+      const at = Math.min(landedCaret, el.value.length)
+      el.setSelectionRange(at, at)
     }
-  }, [voiceState, voiceInterimTranscript, activeSessionId, clearVoiceTranscript, text, setText])
+    clearLandedCaret(activeSessionId)
+  }, [landedCaret, activeSessionId])
 
   // Not wrapped in useCallback: deps include `text`, which changes on every
   // keystroke, so memoization gives no benefit. View is unmemoized too.
@@ -1251,8 +1351,29 @@ export function InputBox(): React.JSX.Element {
 
   const handleInput = (e: React.ChangeEvent<HTMLTextAreaElement>): void => {
     let value = e.target.value
-    // Typing while dictating: the box shows the words so far plus the live transcript, but only
-    // the typed text is the user's; the transcript is appended when the recording ends.
+    // Typing while dictating: the box shows the draft with the words so far inserted at the
+    // anchor; only what is typed is the user's, so map the edit back onto the draft and the
+    // typed runs pinned among the spoken words.
+    if (dictationLayout && dictation && activeSessionId) {
+      const caret = e.target.selectionStart ?? value.length
+      const { p, r, ins } = editRegion(dictationLayout.value, value, caret)
+      const result = applyEdit(text, dictation, dictationLayout, p, r, ins)
+      dictationCaretRef.current = result.caret
+      dictationCaretHeldRef.current = false
+      dictationTypedAtRef.current = Date.now()
+      dictationExpectedRef.current = caret
+      setText(result.text)
+      setDictation(activeSessionId, result.dictation)
+      clearSuggestion(activeSessionId)
+      slashHandleInput(result.text)
+      fileMentionHandleInput(
+        result.text,
+        result.caret.kind === 'before' || result.caret.kind === 'after'
+          ? result.caret.index
+          : result.text.length
+      )
+      return
+    }
     if (isVoiceActive && voiceInterimTranscript) {
       const shown = text + (text && !text.endsWith(' ') ? ' ' : '') + voiceInterimTranscript
       if (value.startsWith(shown)) value = text + value.slice(shown.length)
@@ -1334,9 +1455,7 @@ export function InputBox(): React.JSX.Element {
 
   const handlePaste = useCallback(
     async (e: React.ClipboardEvent) => {
-      const imageItems = Array.from(e.clipboardData.items).filter(
-        (item) => item.kind === 'file'
-      )
+      const imageItems = Array.from(e.clipboardData.items).filter((item) => item.kind === 'file')
       if (imageItems.length === 0) return
       e.preventDefault()
       await addFiles(imageItems.map((item) => item.getAsFile()).filter(Boolean) as File[])
@@ -1595,12 +1714,59 @@ export function InputBox(): React.JSX.Element {
   const isVoiceActive =
     voiceState === 'recording' || voiceState === 'connecting' || voiceState === 'processing'
 
-  const displayValue = isVoiceActive
-    ? text +
-      (voiceInterimTranscript
-        ? (text && !text.endsWith(' ') ? ' ' : '') + voiceInterimTranscript
-        : '')
-    : text
+  // While recording from this client the box shows the draft with the transcript (and any
+  // words typed meanwhile) composed in at the anchor.
+  const dictationLayout = useMemo<Layout | null>(
+    () => (isVoiceActive && dictation ? layoutOf(text, dictation, voiceInterimTranscript) : null),
+    [isVoiceActive, dictation, text, voiceInterimTranscript]
+  )
+  const displayValue = dictationLayout
+    ? dictationLayout.value
+    : isVoiceActive
+      ? text +
+        (voiceInterimTranscript
+          ? (text && !text.endsWith(' ') ? ' ' : '') + voiceInterimTranscript
+          : '')
+      : text
+
+  // The box is re-composed under the speaker as words arrive: keep the caret where it
+  // belongs — riding the end of what is being said, unless it was typed in or moved by hand.
+  const dictationLayoutRef = useRef<Layout | null>(null)
+  dictationLayoutRef.current = dictationLayout
+  useLayoutEffect(() => {
+    const el = textareaRef.current
+    if (!el || !dictationLayout || document.activeElement !== el) return
+    if (
+      dictationCaretRef.current &&
+      !dictationCaretHeldRef.current &&
+      Date.now() - dictationTypedAtRef.current > DICTATION_CARET_RESUME_MS
+    ) {
+      dictationCaretRef.current = null
+    }
+    const at = dictationCaretRef.current
+      ? place(dictationLayout, dictationCaretRef.current)
+      : dictationLayout.blockEnd
+    if (el.selectionStart !== at || el.selectionEnd !== at) el.setSelectionRange(at, at)
+    dictationExpectedRef.current = at
+  }, [dictationLayout])
+
+  // A caret the speaker moved themselves (click, arrow keys) stays where they put it.
+  const dictating = dictationLayout !== null
+  useEffect(() => {
+    if (!dictating) return
+    const onSelectionChange = (): void => {
+      const el = textareaRef.current
+      const layout = dictationLayoutRef.current
+      if (!el || !layout || document.activeElement !== el) return
+      if (el.selectionStart !== el.selectionEnd) return
+      if (el.selectionStart === dictationExpectedRef.current) return
+      dictationCaretRef.current = locate(layout, el.selectionStart)
+      dictationCaretHeldRef.current = true
+      dictationExpectedRef.current = el.selectionStart
+    }
+    document.addEventListener('selectionchange', onSelectionChange)
+    return () => document.removeEventListener('selectionchange', onSelectionChange)
+  }, [dictating])
 
   const placeholder =
     voiceState === 'recording' || voiceState === 'connecting'

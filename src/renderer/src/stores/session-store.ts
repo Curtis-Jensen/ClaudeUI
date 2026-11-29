@@ -33,6 +33,7 @@ import {
   autoModeAvailableForEngine
 } from '../../../shared/permission-modes'
 import type { AutonomyMode } from '../../../shared/model-capabilities'
+import { commitDictation, noteLandedCaret, takeDictation } from '../lib/voice/dictation'
 import {
   engineMeta,
   ENGINE_META,
@@ -2444,7 +2445,7 @@ export interface SessionState {
   clearBtw: (routingId: string) => void
 }
 
-export const useSessionStore = create<SessionState>((set) => ({
+export const useSessionStore = create<SessionState>((set, get) => ({
   activeSessionId: null,
   sessions: {},
   directories: [],
@@ -4336,10 +4337,17 @@ export const useSessionStore = create<SessionState>((set) => ({
       sessions: updateSession(s.sessions, routingId, () => ({ voiceInterimTranscript: text }))
     })),
 
-  appendVoiceTranscript: (routingId, text, isFinal) =>
+  appendVoiceTranscript: (routingId, text, isFinal) => {
+    // A recording started from this client has a dictation: the transcript goes
+    // where the caret was (with any words typed meanwhile kept in order). One
+    // that did not — another client's — appends at the end, as it always did.
+    const draft = isFinal ? get().sessions[routingId]?.draftText : undefined
+    const dictation = draft === undefined ? null : takeDictation(routingId)
+    const landed = dictation ? commitDictation(draft ?? '', dictation, text) : null
     set((s) => ({
       sessions: updateSession(s.sessions, routingId, (session) => {
         if (isFinal) {
+          if (landed) return { draftText: landed.text, voiceInterimTranscript: '' }
           // Final transcript: append to draft text, clear interim
           const sep = session.draftText && !session.draftText.endsWith(' ') ? ' ' : ''
           return {
@@ -4350,7 +4358,10 @@ export const useSessionStore = create<SessionState>((set) => ({
         // Interim transcript: just update the preview
         return { voiceInterimTranscript: text }
       })
-    })),
+    }))
+    // After the draft, so the box has the new text when it places the caret.
+    if (landed) noteLandedCaret(routingId, landed.caret)
+  },
 
   clearVoiceTranscript: (routingId) =>
     set((s) => ({
