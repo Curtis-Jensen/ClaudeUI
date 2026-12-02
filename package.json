@@ -76,6 +76,7 @@
     "jsonc-parser": "^3.3.1",
     "node-fetch": "^3.3.2",
     "node-pty": "^1.1.0",
+    "postgres": "^4.2.0",
     "reflect-metadata": "^0.2.2",
     "simple-git": "^4.0.2",
     "undici": "^8.12.3",

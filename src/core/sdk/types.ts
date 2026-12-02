@@ -692,6 +692,12 @@ export interface QueryOptions {
    * already seen. Must not throw; a throw is swallowed.
    */
   onInboundFrame?: (frame: Record<string, unknown>) => void
+  /**
+   * Receives the `transcript_mirror` frames cli.js writes under
+   * `sessionMirror`. They are taken off the stream, never queued for the
+   * consumer. Must not throw; a throw is swallowed.
+   */
+  onTranscriptMirror?: (frame: { type: 'transcript_mirror'; filePath: string; entries: unknown[] }) => void
   settingSources?: SettingSource[]
   includePartialMessages?: boolean
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | string

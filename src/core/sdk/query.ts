@@ -636,6 +636,16 @@ async function handleInbound(line: Record<string, unknown>, ctx: InboundCtx): Pr
     if (rid) ctx.control.cancelInbound(rid)
     return
   }
+  if (type === 'transcript_mirror') {
+    try {
+      ctx.options.onTranscriptMirror?.(
+        line as { type: 'transcript_mirror'; filePath: string; entries: unknown[] }
+      )
+    } catch {
+      /* a mirror failure must never break the session */
+    }
+    return
+  }
   try {
     ctx.options.onInboundFrame?.(line)
   } catch {

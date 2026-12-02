@@ -62,6 +62,7 @@ import { saveSlashCommands } from './ui-config'
 import { loadMcpServers, readDisabledMcpServers } from './claude-mcp'
 import { scanSkills } from './skill-scanner'
 import { logger } from './logger'
+import { sessionStoreMirror } from './session-store-mirror'
 import { getContextWindowSize } from './context-window'
 import { usageFetcher } from './usage-fetcher'
 import { createMermaidServer } from './mermaid-tool'
@@ -1147,6 +1148,13 @@ ${MOOD_FACE_PROMPT_SECTION}${kidProfile ? kidProfilePromptSection(kidSandboxDir(
           allowedTools: ['mcp__claude-ui__*', 'mcp__claude-ui-mockup__*'],
           abortController: this.abortController,
           onInboundFrame: (frame) => this.toolUseOwners.noteFrame(frame),
+          // Copy each transcript write to the Supabase mailbox when one is set up.
+          ...(sessionStoreMirror.enabled()
+            ? {
+                sessionMirror: true,
+                onTranscriptMirror: (frame) => sessionStoreMirror.record(frame)
+              }
+            : {}),
           includePartialMessages: true,
           thinking: this.buildThinkingConfig(),
           effort: this.effort as 'low' | 'medium' | 'high',
