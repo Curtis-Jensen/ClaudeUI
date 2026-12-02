@@ -470,6 +470,7 @@ const api: ClaudeAPI = {
     ipcRenderer.invoke('file:sent-file-preview', filePath),
   getFileViewUrl: (filePath: string) => ipcRenderer.invoke('file:view-url', filePath),
   findSkillFile: (name: string, cwd?: string) => ipcRenderer.invoke('skill:find-file', name, cwd),
+  findMemoryIndex: (cwd: string) => ipcRenderer.invoke('memory:find-index', cwd),
   loadSettings: () => ipcRenderer.invoke('config:load-settings'),
   saveSettings: (settings) => ipcRenderer.invoke('config:save-settings', settings),
   loadSessionConfig: () => ipcRenderer.invoke('config:load-sessions'),

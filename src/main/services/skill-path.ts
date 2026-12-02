@@ -71,3 +71,24 @@ export function findSkillFile(name: string, roots: SkillRoots): string | null {
   }
   return null
 }
+
+/**
+ * The memory index Claude Code loads into every session started in `cwd`, or null when that
+ * project has none. Its folder is named after the path with every other character turned into
+ * `-`: `/Users/me/Unity Games/My_Game` → `-Users-me-Unity-Games-My-Game`.
+ */
+export function findMemoryIndex(cwd: string, home: string): string | null {
+  const file = path.join(
+    home,
+    '.claude',
+    'projects',
+    cwd.replace(/[^a-zA-Z0-9]/g, '-'),
+    'memory',
+    'MEMORY.md'
+  )
+  try {
+    return statSync(file).isFile() ? file : null
+  } catch {
+    return null
+  }
+}

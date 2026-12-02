@@ -2643,6 +2643,8 @@ interface FileAPI {
    * thought bubble. Desktop-only, like {@link getFileViewUrl}.
    */
   findSkillFile?(name: string, cwd?: string): Promise<{ path: string } | { error: string }>
+  /** The MEMORY.md Claude Code loads into every session in `cwd`, or null when there is none. */
+  findMemoryIndex?(cwd: string): Promise<string | null>
   createWorktree(cwd: string, name: string): Promise<WorktreeInfo>
   getWorktreeStatus(worktreePath: string, originalHead: string): Promise<WorktreeStatus>
   /**

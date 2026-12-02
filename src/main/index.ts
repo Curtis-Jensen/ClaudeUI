@@ -87,7 +87,7 @@ import {
 } from '../core/shell-security'
 import { readImagePreview } from '../core/sent-file-security'
 import { registerViewFile } from './services/file-view'
-import { findSkillFile } from './services/skill-path'
+import { findMemoryIndex, findSkillFile } from './services/skill-path'
 import { homedir, tmpdir } from 'node:os'
 import { setHostAppVersion, setHostPaths } from '../core/host'
 import { setSqliteDriver } from '../core/services/sqlite-driver'
@@ -505,7 +505,8 @@ function createWindow(): void {
     'shell:show-in-folder',
     'file:sent-file-preview',
     'file:view-url',
-    'skill:find-file'
+    'skill:find-file',
+    'memory:find-index'
   ]) {
     ipcMain.removeHandler(ch)
   }
@@ -606,6 +607,7 @@ function createWindow(): void {
     })
     return file ? { path: file } : { error: `Could not find the file for the skill "${name}"` }
   })
+  ipcMain.handle('memory:find-index', (_e, cwd: string) => findMemoryIndex(cwd, homedir()))
 
   // Send maximize/unmaximize state changes to renderer
   mainWindow.on('maximize', () => {

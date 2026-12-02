@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { findSkillFile, skillCandidates, type SkillRoots } from '../skill-path'
+import { findMemoryIndex, findSkillFile, skillCandidates, type SkillRoots } from '../skill-path'
 
 let root: string
 let roots: SkillRoots
@@ -80,5 +80,23 @@ describe('findSkillFile', () => {
     expect(skillCandidates('../secrets', roots)).toEqual([])
     expect(skillCandidates('a:..:b', roots)).toEqual([])
     expect(skillCandidates('*', roots)).toEqual([])
+  })
+})
+
+describe('findMemoryIndex', () => {
+  it("finds the project's MEMORY.md, its folder named after the path", () => {
+    const file = put(
+      'home',
+      '.claude',
+      'projects',
+      '-Users-me-Unity-Games-My-Game',
+      'memory',
+      'MEMORY.md'
+    )
+    expect(findMemoryIndex('/Users/me/Unity Games/My_Game', roots.home)).toBe(file)
+  })
+
+  it('returns null for a project with no memory', () => {
+    expect(findMemoryIndex('/Users/me/elsewhere', roots.home)).toBeNull()
   })
 })

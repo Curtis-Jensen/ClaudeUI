@@ -7,7 +7,8 @@ import { FileViewer } from '../FilesPanel/FileViewer'
 /**
  * A little thought bubble over the face: how many skills and memories this conversation has drawn
  * on. Hovering or clicking it opens the list, and clicking a name there opens that skill's or
- * memory's file in the app. It is not drawn at all until something comes up.
+ * memory's file in the app. The project's MEMORY.md is always listed when it has one, since every
+ * Claude session starts with it loaded. It is not drawn at all until something comes up.
  */
 export function ContextBubble({ sources }: { sources: ContextSources }): React.JSX.Element | null {
   const [pinned, setPinned] = useState(false)
@@ -16,7 +17,28 @@ export function ContextBubble({ sources }: { sources: ContextSources }): React.J
   // Why a skill's file could not be found, by skill name.
   const [missing, setMissing] = useState<Record<string, string>>({})
   const cwd = useActiveSession((s) => s.cwd)
-  const { skills, memories } = sources
+  const engineId = useActiveSession((s) => s.status.engineId)
+  // Claude Code loads the project's MEMORY.md into every session without a tool call, so it is
+  // looked up from the session's folder rather than found in the conversation.
+  const [memoryIndex, setMemoryIndex] = useState<string | null>(null)
+  useEffect(() => {
+    setMemoryIndex(null)
+    const find = window.api?.findMemoryIndex
+    if (!find || !cwd || engineId !== 'claude') return
+    let cancelled = false
+    find(cwd)
+      .then((file) => {
+        if (!cancelled) setMemoryIndex(file)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [cwd, engineId])
+  const { skills } = sources
+  const memories = memoryIndex
+    ? [{ name: 'MEMORY.md', path: memoryIndex }, ...sources.memories]
+    : sources.memories
   const count = skills.length + memories.length
   if (count === 0) return null
   const open = pinned || hovered
