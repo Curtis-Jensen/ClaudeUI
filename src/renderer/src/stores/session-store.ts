@@ -34,6 +34,7 @@ import {
 } from '../../../shared/permission-modes'
 import type { AutonomyMode } from '../../../shared/model-capabilities'
 import { commitDictation, noteLandedCaret, takeDictation } from '../lib/voice/dictation'
+import { useFadedSessions } from '../lib/faded-sessions'
 import {
   engineMeta,
   ENGINE_META,
@@ -3193,6 +3194,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   },
 
   unhideForSession: (sessionId) => {
+    // Typing into a half-hidden (faded) thread brings it back to full view too.
+    useFadedSessions.getState().setFaded(sessionId, false)
     const { hiddenSessionIds, hiddenProjectKeys, directories, unhideSession, unhideProject } =
       useSessionStore.getState()
     if (hiddenSessionIds.length === 0 && hiddenProjectKeys.length === 0) return

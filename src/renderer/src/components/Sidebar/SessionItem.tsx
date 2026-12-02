@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, memo } from 'react'
 import { useSessionStore } from '../../stores/session-store'
 import { useThreadLooks } from '../../lib/thread-look'
+import { useFadedSessions } from '../../lib/faded-sessions'
 import { threadAccent, threadHue, threadRowStyle } from '../../lib/thread-theme'
 import { useShallow } from 'zustand/react/shallow'
 import type { ChatMessage, SessionInfo } from '../../../../shared/types'
@@ -148,7 +149,11 @@ export const SessionItem = memo(function SessionItem({
   const renameCommittedRef = useRef(false)
   const [permissionsOpen, setPermissionsOpen] = useState(false)
   // First click on the archive icon only fades the row (back burner); the second click hides it.
-  const [dormant, setDormant] = useState(false)
+  // The fade stays when the mouse leaves or the row is rebuilt; sending a message in the thread
+  // (unhideForSession) clears it.
+  const dormant = useFadedSessions((s) => !!s.faded[info.sessionId])
+  const setDormant = (faded: boolean): void =>
+    useFadedSessions.getState().setFaded(info.sessionId, faded)
 
   const dotState = deriveSessionDotState({
     active,
@@ -200,7 +205,6 @@ export const SessionItem = memo(function SessionItem({
         onClick={selecting ? onToggleSelected : onClick}
         onDoubleClick={selecting ? undefined : onDoubleClick}
         onContextMenu={menu.open}
-        onMouseLeave={() => setDormant(false)}
         draggable={selecting ? false : draggable}
         onDragStart={onDragStart}
         onDragOver={onDragOver}
