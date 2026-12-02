@@ -17,6 +17,7 @@ import {
   deleteOpencodeSession
 } from './opencode-session-list'
 import { deleteSessionFiles } from './delete-session-files'
+import { sessionStoreMirror } from './session-store-mirror'
 import { listCodexSessions, loadCodexHistory, resolveCodexForkAnchor } from '../codex/history'
 import { deleteCodexThread } from '../codex/delete'
 import type { ForkAnchorResult } from '../../shared/types'
@@ -68,7 +69,10 @@ const readers: Record<EngineId, EngineHistory> = {
   claude: {
     read: (...args) => loadClaudeHistory(...args),
     list: async () => (await listDirectories()).flatMap((group) => group.sessions),
-    delete: (id, key) => deleteSessionFiles(id, key),
+    delete: async (id, key) => {
+      await deleteSessionFiles(id, key)
+      await sessionStoreMirror.forget(key, id)
+    },
     forkAnchor: (id, cwd, message, index) => resolveForkAnchor(id, cwd, message, 'claude', index)
   },
   pi: {

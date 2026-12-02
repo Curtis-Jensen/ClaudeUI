@@ -39,6 +39,7 @@ import { blobStore, internAttachments } from '../services/blob-store'
 import { deleteSessionByEngine } from '../services/session-delete'
 import { crossEngineDispatcher } from '../services/cross-engine-dispatcher'
 import { deleteProjectFiles, deleteSessionFiles } from '../services/delete-session-files'
+import { sessionStoreMirror } from '../services/session-store-mirror'
 import { refreshCanonicalDirectories } from '../services/sync-seed'
 import { seedCanonicalTranscript } from './seed-canonical-transcript'
 import { unwatchSession } from '../services/session-watcher'
@@ -680,7 +681,10 @@ export async function deleteProject(manager: SessionManager, projectKey: string)
   // the engine sweep above — one stuck file must not abandon the rest.
   const { removeDir, sessionFiles } = planClaudeProjectDelete(state.directories, projectKey)
   const fileResults = await Promise.allSettled(
-    sessionFiles.map((s) => deleteSessionFiles(s.sessionId, s.projectKey))
+    sessionFiles.map(async (s) => {
+      await deleteSessionFiles(s.sessionId, s.projectKey)
+      await sessionStoreMirror.forget(s.projectKey, s.sessionId)
+    })
   )
   fileResults.forEach((result, i) => {
     if (result.status === 'rejected') {
@@ -692,7 +696,10 @@ export async function deleteProject(manager: SessionManager, projectKey: string)
     }
   })
 
-  if (removeDir) await deleteProjectFiles(projectKey)
+  if (removeDir) {
+    await deleteProjectFiles(projectKey)
+    await sessionStoreMirror.forget(projectKey)
+  }
   // Every session the engines accepted the delete of: its X-Agents end with it (ADR-105 §5).
   // A survivor, or a Claude transcript that could not be removed, keeps them. (The Codex
   // threads ended one by one as the walk deleted them.)

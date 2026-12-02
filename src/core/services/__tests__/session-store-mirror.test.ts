@@ -5,7 +5,7 @@
  * SDK's SessionStore layout.
  */
 import { describe, expect, it } from 'vitest'
-import { storeKeyForPath } from '../session-store-mirror'
+import { localPathForKey, storeKeyForPath } from '../session-store-mirror'
 
 describe('storeKeyForPath', () => {
   it('maps a main transcript to project and session', () => {
@@ -30,5 +30,23 @@ describe('storeKeyForPath', () => {
 
   it('returns null outside a projects folder', () => {
     expect(storeKeyForPath('/tmp/abc.jsonl')).toBeNull()
+  })
+})
+
+describe('localPathForKey', () => {
+  const root = '/home/me/.claude/projects'
+
+  it('is the inverse of storeKeyForPath', () => {
+    const main = `${root}/-app/abc.jsonl`
+    const sub = `${root}/-app/abc/subagents/agent-x.jsonl`
+    expect(localPathForKey(storeKeyForPath(main)!, root)).toBe(main)
+    expect(localPathForKey(storeKeyForPath(sub)!, root)).toBe(sub)
+  })
+
+  it('refuses keys that would leave the projects folder', () => {
+    expect(localPathForKey({ projectKey: '..', sessionId: 'abc' }, root)).toBeNull()
+    expect(localPathForKey({ projectKey: '-app', sessionId: '../../x' }, root)).toBeNull()
+    expect(localPathForKey({ projectKey: '-app', sessionId: 'abc', subpath: 'a/../../b' }, root)).toBeNull()
+    expect(localPathForKey({ projectKey: '-app', sessionId: 'abc', subpath: '' }, root)).toBeNull()
   })
 })

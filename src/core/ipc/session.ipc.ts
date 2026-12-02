@@ -103,6 +103,7 @@ import { getPiModelCatalogGroups } from '../pi/model-discovery'
 import { listEngineModels } from './engine-models'
 import { locatePiDisplayPath } from '../pi/pi-locate'
 import { logger } from '../services/logger'
+import { sessionStoreMirror } from '../services/session-store-mirror'
 import {
   listOpencodeSessionsGlobal,
   loadOpencodeSessionHistory,
@@ -411,6 +412,7 @@ const SESSION_IPC_CHANNELS = [
   'usage:refresh-prices',
   'usage-pace:get',
   'usage-pace:check',
+  'dev-server:status',
   'auth:sign-in',
   'auth:submit-code',
   'auth:cancel',
@@ -1734,6 +1736,8 @@ export function registerSessionIpc(authDeps: AuthCommandDeps): SessionManager {
 
   // Watch ~/.claude/projects/ for JSONL changes and notify renderer to refresh
   startProjectsWatcher()
+  // Bring in chats started on another device (the Supabase mailbox), if set up.
+  sessionStoreMirror.startPulling()
 
   // Watch ~/.claude/ui/ config files for cross-instance sync. The watcher emits
   // through the funnel now, so it no longer needs an extra-window accessor.

@@ -16,8 +16,10 @@ import { logger } from './logger'
  */
 
 const CONFIG_PATH = path.join(os.homedir(), '.claude', 'ui', 'session-store.json')
+const PROJECTS_ROOT = path.join(os.homedir(), '.claude', 'projects')
 const TABLE = 'claude_session_entries'
 const FLUSH_DELAY_MS = 500
+const PULL_INTERVAL_MS = 60_000
 /** Entries kept per key while the database is unreachable; older ones are dropped. */
 const MAX_PENDING_PER_KEY = 5000
 
@@ -52,6 +54,23 @@ export function storeKeyForPath(filePath: string): SessionStoreKey | null {
     sessionId: rest[1],
     subpath: strip(rest.slice(2).join('/'))
   }
+}
+
+/**
+ * Where a store key's transcript lives under `root`, or null when the key
+ * would escape it. Keys come from the shared database, so they are checked
+ * like any other untrusted path.
+ */
+export function localPathForKey(key: SessionStoreKey, root: string = PROJECTS_ROOT): string | null {
+  const bad = (segment: string): boolean => !segment || segment === '.' || segment === '..' || /[\\/]/.test(segment)
+  if (bad(key.projectKey) || bad(key.sessionId)) return null
+  const sub = key.subpath === undefined ? [] : key.subpath.split('/')
+  if (sub.some(bad)) return null
+  const file =
+    sub.length === 0
+      ? path.join(root, key.projectKey, `${key.sessionId}.jsonl`)
+      : path.join(root, key.projectKey, key.sessionId, ...sub.slice(0, -1), `${sub[sub.length - 1]}.jsonl`)
+  return file.startsWith(root + path.sep) ? file : null
 }
 
 function readConnectionString(): string | null {
@@ -139,6 +158,79 @@ class SessionStoreMirror {
     }
     this.flushing = false
     if (this.pending.size > 0) this.schedule(FLUSH_DELAY_MS)
+  }
+
+  /**
+   * Write every transcript the store has and this computer lacks (a chat
+   * started on the phone) into the projects folder, where the sidebar's
+   * watcher picks it up like any other chat. Existing files are never touched.
+   * Returns how many files were written.
+   */
+  async pullMissing(root: string = PROJECTS_ROOT): Promise<number> {
+    if (!this.enabled() || !this.sql) return 0
+    const sql = this.sql
+    const keys = await sql<{ project_key: string; session_id: string; subpath: string | null }[]>`
+      select project_key, session_id, subpath from ${sql(TABLE)} group by 1, 2, 3`
+    let written = 0
+    for (const row of keys) {
+      const key: SessionStoreKey = {
+        projectKey: row.project_key,
+        sessionId: row.session_id,
+        ...(row.subpath === null ? {} : { subpath: row.subpath })
+      }
+      const file = localPathForKey(key, root)
+      if (!file || fs.existsSync(file)) continue
+      const entries = await sql<{ entry: unknown }[]>`
+        select entry from ${sql(TABLE)}
+        where project_key = ${key.projectKey} and session_id = ${key.sessionId}
+          and subpath is not distinct from ${row.subpath}
+        order by id`
+      if (entries.length === 0) continue
+      await fs.promises.mkdir(path.dirname(file), { recursive: true })
+      // Write beside it and rename, so the watcher never reads a half-written file.
+      const tmp = `${file}.${process.pid}.tmp`
+      await fs.promises.writeFile(tmp, entries.map((r) => JSON.stringify(r.entry)).join('\n') + '\n')
+      await fs.promises.rename(tmp, file)
+      written++
+    }
+    return written
+  }
+
+  /** Pull once now, then every minute. Safe to call when no store is set up. */
+  startPulling(): void {
+    if (!this.enabled()) return
+    const pull = (): void => {
+      this.pullMissing()
+        .then((n) => {
+          if (n > 0) logger.info('SessionStore', `pulled ${n} transcript(s) from the store`)
+        })
+        .catch((err) => logger.error('SessionStore', `pull failed: ${safeMessage(err)}`))
+    }
+    pull()
+    setInterval(pull, PULL_INTERVAL_MS).unref?.()
+  }
+
+  /**
+   * Remove a deleted chat from the store too, or the next pull would bring it
+   * back. Pass no sessionId to remove a whole project.
+   */
+  async forget(projectKey: string, sessionId?: string): Promise<void> {
+    if (!this.enabled() || !this.sql) return
+    for (const [id, slot] of this.pending) {
+      if (slot.key.projectKey === projectKey && (sessionId === undefined || slot.key.sessionId === sessionId)) {
+        this.pending.delete(id)
+      }
+    }
+    try {
+      if (sessionId === undefined) {
+        await this.sql`delete from ${this.sql(TABLE)} where project_key = ${projectKey}`
+      } else {
+        await this.sql`delete from ${this.sql(TABLE)}
+          where project_key = ${projectKey} and session_id = ${sessionId}`
+      }
+    } catch (err) {
+      logger.error('SessionStore', `delete failed: ${safeMessage(err)}`)
+    }
   }
 }
 
