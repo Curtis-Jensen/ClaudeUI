@@ -31,6 +31,8 @@ import { describeTranscriptLoad } from '../../../lib/transcript-load-progress'
 import { ProgressBar } from '../../shared/ProgressBar'
 import { MOOD_FACE_INSET_PX, moodFaceSizeForMargin } from '../MoodFace'
 import { FaceCorner } from '../FaceCorner'
+import { ContextBubble } from '../ContextBubble'
+import { contextSources } from '../../../lib/context-sources'
 import { SPEECH_RAIL_GUTTER_PX } from '../SpeechRail'
 import { useSpeakReplies } from '../../../lib/speak/use-speak-replies'
 import { useTypingSounds } from '../../../lib/speak/use-typing-sounds'
@@ -282,6 +284,8 @@ export function ChatPanel(): React.JSX.Element {
     }
     return isRunning ? 'thinking' : 'calm'
   }, [messages, isRunning])
+  // The skills and memories this conversation has drawn on, for the bubble over the face.
+  const faceSources = useMemo(() => contextSources(messages), [messages])
   // A new thread: the face dances across the window as the empty screen appears. A transcript
   // still loading from disk (evicted) or an existing conversation does not count.
   const [faceDances, setFaceDances] = useState(0)
@@ -518,6 +522,7 @@ export function ChatPanel(): React.JSX.Element {
               className="pointer-events-none absolute bottom-full mb-1 z-[1] flex flex-col items-center gap-1"
               style={{ right: MOOD_FACE_INSET_PX }}
             >
+              <ContextBubble sources={faceSources} />
               <FaceCorner mood={faceMood} size={faceSize ?? FACE_FALLBACK_PX} dances={faceDances} />
             </div>
           )}
