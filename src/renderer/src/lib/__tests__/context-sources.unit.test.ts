@@ -30,8 +30,8 @@ describe('contextSources', () => {
       }
     ]
     expect(contextSources(messages).memories).toEqual([
-      'feedback-clickable-links',
-      'project-new-thing'
+      { name: 'feedback-clickable-links', path: `${MEMORY_DIR}/feedback-clickable-links.md` },
+      { name: 'project-new-thing', path: `${MEMORY_DIR}/project-new-thing.md` }
     ])
   })
 

@@ -87,6 +87,8 @@ import {
 } from '../core/shell-security'
 import { readImagePreview } from '../core/sent-file-security'
 import { registerViewFile } from './services/file-view'
+import { findSkillFile } from './services/skill-path'
+import { homedir, tmpdir } from 'node:os'
 import { setHostAppVersion, setHostPaths } from '../core/host'
 import { setSqliteDriver } from '../core/services/sqlite-driver'
 import { verifierHooksEnabled, VERIFIER_HOOKS_SWITCH } from '../shared/verifier-hooks'
@@ -502,7 +504,8 @@ function createWindow(): void {
     'shell:open-path',
     'shell:show-in-folder',
     'file:sent-file-preview',
-    'file:view-url'
+    'file:view-url',
+    'skill:find-file'
   ]) {
     ipcMain.removeHandler(ch)
   }
@@ -593,6 +596,15 @@ function createWindow(): void {
       return { error: result.error }
     }
     return { url: result.url }
+  })
+  ipcMain.handle('skill:find-file', (_e, name: string, cwd?: string) => {
+    const file = findSkillFile(name, {
+      cwd,
+      home: homedir(),
+      // The CLI unpacks its built-in skills under /private/tmp/claude-<uid> on macOS.
+      tempDirs: ['/private/tmp/claude-*', '/tmp/claude-*', `${tmpdir()}/claude-*`]
+    })
+    return file ? { path: file } : { error: `Could not find the file for the skill "${name}"` }
   })
 
   // Send maximize/unmaximize state changes to renderer

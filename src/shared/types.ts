@@ -2638,6 +2638,11 @@ interface FileAPI {
    * has no local filesystem, so callers must probe and hide the affordance.
    */
   getFileViewUrl?(filePath: string): Promise<{ url: string } | { error: string }>
+  /**
+   * The file behind a skill the model loaded (its SKILL.md or command .md), for the face's
+   * thought bubble. Desktop-only, like {@link getFileViewUrl}.
+   */
+  findSkillFile?(name: string, cwd?: string): Promise<{ path: string } | { error: string }>
   createWorktree(cwd: string, name: string): Promise<WorktreeInfo>
   getWorktreeStatus(worktreePath: string, originalHead: string): Promise<WorktreeStatus>
   /**
