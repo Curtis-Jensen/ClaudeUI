@@ -19,6 +19,7 @@ import {
   moveSessionToFolder,
   useProjectFolders
 } from '../../lib/project-folders'
+import { usePinnedProjects } from '../../lib/pinned-projects'
 import { useContextMenu } from '../../hooks/useContextMenu'
 import { useProfile } from '../../lib/profile'
 import { isInsideOrEqual } from '../../../../shared/profile'
@@ -201,6 +202,7 @@ export function SidebarView(props: SidebarViewProps): React.JSX.Element {
     onWorktreeCleanupCancel
   } = props
   const projectFolders = useProjectFolders()
+  const pinnedProjects = usePinnedProjects()
   const chatDir = useProfile((s) => s.chatDir)
   const headerMenu = useContextMenu()
 
@@ -551,10 +553,12 @@ export function SidebarView(props: SidebarViewProps): React.JSX.Element {
               }}
             >
               {(() => {
+                // A pinned project always stays, even hidden or with every chat hidden.
                 const visibleGroups = augmentedDirs
                   .filter(
                     (group) =>
                       showHiddenProjects ||
+                      pinnedProjects.has(group.projectKey || group.cwd) ||
                       revealedHidden.has(group.projectKey || group.cwd) ||
                       !hiddenProjectSet.has(group.projectKey)
                   )
@@ -562,6 +566,7 @@ export function SidebarView(props: SidebarViewProps): React.JSX.Element {
                   .filter(
                     (group) =>
                       showHiddenProjects ||
+                      pinnedProjects.has(group.projectKey || group.cwd) ||
                       revealedHidden.has(group.projectKey || group.cwd) ||
                       group.sessions.some((s) => !hiddenSessionSet.has(s.sessionId))
                   )
