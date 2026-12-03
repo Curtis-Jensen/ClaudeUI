@@ -15,7 +15,7 @@ import { linkedWorktreeFor } from '../../../../shared/linked-worktree'
 import { useBranchPr } from '../../lib/branch-pr-state'
 import { BranchPrIcon } from './BranchPrIcon'
 
-function lastMessageIsReply(messages: ChatMessage[] | undefined): boolean {
+export function lastMessageIsReply(messages: ChatMessage[] | undefined): boolean {
   const last = messages?.[messages.length - 1]
   return (
     last?.role === 'assistant' &&

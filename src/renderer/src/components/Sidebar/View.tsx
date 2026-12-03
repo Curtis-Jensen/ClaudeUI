@@ -27,6 +27,7 @@ import { PinnedSessionList } from './PinnedSessionList'
 import { SettingsPanel } from './SettingsPanel'
 import { DeleteConfirmModal } from './DeleteConfirmModal'
 
+import { ModeToggle } from './ModeToggle'
 export type DeleteTarget =
   | {
       kind: 'session'
@@ -241,26 +242,11 @@ export function SidebarView(props: SidebarViewProps): React.JSX.Element {
       </div>
 
       {appMode && onSetAppMode && (
-        <div
-          data-testid="Sidebar.modeToggle"
-          style={{ margin: '0 8px 8px' }}
-          className="flex gap-1 p-1 rounded-lg bg-bg-hover/60"
-        >
-          {(['chat', 'code'] as const).map((m) => (
-            <button
-              key={m}
-              data-testid={`Sidebar.mode.${m}`}
-              onClick={() => onSetAppMode(m)}
-              className={`flex-1 py-1 text-[13px] rounded-md cursor-default transition-colors ${
-                appMode === m
-                  ? 'bg-bg-primary text-text-primary shadow-sm'
-                  : 'text-text-muted hover:text-text-primary'
-              }`}
-            >
-              {m === 'chat' ? 'Chat' : 'Code'}
-            </button>
-          ))}
-        </div>
+        <ModeToggle
+          appMode={appMode}
+          onSetAppMode={onSetAppMode}
+          activeSessionId={activeSessionId}
+        />
       )}
 
       {/* Top nav */}
