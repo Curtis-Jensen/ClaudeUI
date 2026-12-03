@@ -243,6 +243,7 @@ export function Sidebar({
 
   const hiddenSessionSet = useMemo(() => new Set(hiddenSessionIds), [hiddenSessionIds])
   const hiddenProjectSet = useMemo(() => new Set(hiddenProjectKeys), [hiddenProjectKeys])
+  const pinnedProjects = usePinnedProjects()
   // A hidden chat shows when its project has been revealed from the project's menu.
   const hiddenChatShows = useCallback(
     (info: SessionInfo): boolean => revealedHidden.has(info.projectKey || info.cwd),
@@ -253,7 +254,6 @@ export function Sidebar({
   // its group's: a transcript cli.js relocated into a worktree's project dir is
   // listed under its home group, so the group key names a dir the file is not in
   // — and `writeCustomTitle` appends, so it would CREATE a stray one-line
-  const pinnedProjects = usePinnedProjects()
   // transcript there.
   const findProjectKey = useCallback(
     (sessionId: string): string | undefined => {
@@ -875,6 +875,8 @@ export function Sidebar({
     // Pinned projects first, then most recently used, and each project's chats newest first.
     const newestIn = (group: DirectoryGroup): number =>
       group.sessions.reduce((max, s) => Math.max(max, s.lastActivityAt), 0)
+    const isPinned = (group: DirectoryGroup): number =>
+      pinnedProjects.has(group.projectKey || group.cwd) ? 1 : 0
     return visibleResult
       .map((group) => ({
         ...group,
@@ -882,6 +884,7 @@ export function Sidebar({
       }))
       .sort((a, b) => isPinned(b) - isPinned(a) || newestIn(b) - newestIn(a))
   }, [
+    pinnedProjects,
     directories,
     sidebarSessions,
     customTitles,
@@ -903,8 +906,6 @@ export function Sidebar({
             group.sessions.every((s) => hiddenSessionSet.has(s.sessionId)))
       ),
     [augmentedDirs, hiddenProjectSet, hiddenSessionSet]
-    const isPinned = (group: DirectoryGroup): number =>
-      pinnedProjects.has(group.projectKey || group.cwd) ? 1 : 0
   )
 
   // Opening a thread opens its folder. Runs once per newly active thread, so a folder the
@@ -912,7 +913,6 @@ export function Sidebar({
   const expandedForSession = useRef<string | null>(null)
   useEffect(() => {
     if (!activeSessionId || expandedForSession.current === activeSessionId) return
-    pinnedProjects,
     const group = augmentedDirs.find((g) => g.sessions.some((s) => s.sessionId === activeSessionId))
     if (!group) return
     expandedForSession.current = activeSessionId
