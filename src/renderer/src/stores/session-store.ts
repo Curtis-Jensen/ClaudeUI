@@ -3146,6 +3146,10 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     const state = useSessionStore.getState()
     if (state.hiddenSessionIds.includes(sessionId)) return
     const hiddenSessions = [...state.hiddenSessionIds, sessionId]
+    // Hiding a chat counts as reading it: its unread dot goes away.
+    set((s) => ({
+      sessions: updateSession(s.sessions, sessionId, () => ({ needsAttention: false }))
+    }))
     patchLocalApp({ hiddenSessions })
     saveSessionConfig(state, { hiddenSessionIds: hiddenSessions })
   },
@@ -3164,6 +3168,13 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     const added = [...new Set(sessionIds)].filter((id) => !already.has(id))
     if (added.length === 0) return
     const hiddenSessions = [...state.hiddenSessionIds, ...added]
+    set((s) => {
+      let sessions = s.sessions
+      for (const id of added) {
+        sessions = updateSession(sessions, id, () => ({ needsAttention: false }))
+      }
+      return { sessions }
+    })
     patchLocalApp({ hiddenSessions })
     saveSessionConfig(state, { hiddenSessionIds: hiddenSessions })
   },
