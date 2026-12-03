@@ -264,6 +264,19 @@ export function playStartupJingle(): void {
   })
 }
 
+/**
+ * The jingle that says a turn is done, for someone who picked the jingle instead of the voice.
+ * They asked for it by name, so it plays even with the other sound effects switched off.
+ */
+export function playDoneJingle(): void {
+  if (typeof Audio === 'undefined') return
+  jingle ??= new Audio(startupJingleUrl)
+  jingle.currentTime = 0
+  void jingle.play().catch(() => {
+    // No sound device, or the page has not been allowed to play sound yet: skip it quietly.
+  })
+}
+
 let waitTimer: ReturnType<typeof setTimeout> | null = null
 let waitGiveUp: ReturnType<typeof setTimeout> | null = null
 /** The quiet between one playing of the waiting song and the next, in seconds. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chunkSpeech, prepareSpeech } from '../kokoro-speaker'
+import { chunkSpeech, prepareSpeech, speechPieces } from '../kokoro-speaker'
 
 describe('prepareSpeech', () => {
   it('drops code blocks, tables, the mood tag and markdown marks', () => {
@@ -44,5 +44,23 @@ describe('chunkSpeech', () => {
 
   it('returns nothing for empty text', () => {
     expect(chunkSpeech('')).toEqual([])
+  })
+})
+
+describe('speechPieces', () => {
+  it("says CLUD's opening line pitched down and the rest in the narrator's normal voice", () => {
+    const pieces = speechPieces('🦴 CLUD SAY: CLUD fix bug.\n\nThe test passes now.')
+    expect(pieces.map((piece) => piece.text)).toEqual([
+      'Clud say: Clud fix bug.',
+      'The test passes now.'
+    ])
+    expect(pieces[0].voice.pitch).toBeLessThan(1)
+    expect(pieces[1].voice.pitch).toBe(1)
+  })
+
+  it('reads a reply without a CLUD line all in the narrator voice', () => {
+    const pieces = speechPieces('Done. CLUD SAY: not at the start.')
+    expect(pieces).toHaveLength(1)
+    expect(pieces[0].voice.pitch).toBe(1)
   })
 })

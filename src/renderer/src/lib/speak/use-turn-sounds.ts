@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
-import { playDone, playError, playSend } from './sfx'
+import { getSpeakMode } from './kokoro-speaker'
+import { playDone, playDoneJingle, playError, playSend } from './sfx'
 
 type RunState = 'idle' | 'running' | 'error' | 'disconnected'
 
@@ -21,7 +22,10 @@ export function useTurnSounds(
     seen.current = { sessionId, state, user: lastUserMessageId }
     if (!before || before.sessionId !== sessionId) return
     if (lastUserMessageId && lastUserMessageId !== before.user) playSend()
-    if (before.state === 'running' && state === 'idle') playDone()
-    else if (before.state !== 'error' && state === 'error') playError()
+    if (before.state === 'running' && state === 'idle') {
+      // The jingle takes the place of the chime, so the two never play over each other.
+      if (getSpeakMode() === 'jingle') playDoneJingle()
+      else playDone()
+    } else if (before.state !== 'error' && state === 'error') playError()
   }, [sessionId, state, lastUserMessageId])
 }

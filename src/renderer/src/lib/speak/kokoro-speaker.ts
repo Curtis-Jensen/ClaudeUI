@@ -1,5 +1,6 @@
 import { extractMood, stripMoodTag } from '../../../../shared/mood'
 import { startWaitingCue, stopWaitingCue } from './sfx'
+import { speakLog } from './speak-log'
 
 /**
  * Reads replies aloud through a local Kokoro server (`~/Tools/voice/start-kokoro.sh`).
@@ -8,8 +9,12 @@ import { startWaitingCue, stopWaitingCue } from './sfx'
  */
 const SPEECH_URL = 'http://127.0.0.1:8880/v1/audio/speech'
 // A British voice needs the British language setting too, or Kokoro reads it with American rules.
-const VOICE = 'bm_daniel'
-const LANGUAGE = 'en-gb'
+/** `pitch` below 1 plays the sound slower and lower; `speed` is how fast Kokoro talks before that. */
+export type Voice = { name: string; lang: string; speed: number; pitch: number }
+const NARRATOR: Voice = { name: 'bm_daniel', lang: 'en-gb', speed: 1, pitch: 1 }
+/** CLUD, the caveman: the opening "🦴 CLUD SAY:" line is Fenrir pitched 30% down, talked fast so it lands just under normal pace. */
+const CLUD: Voice = { name: 'am_fenrir', lang: 'en-us', speed: 1.3, pitch: 0.7 }
+const CLUD_LINE = /^\s*🦴\s*CLUD SAY:[^\n]*/u
 const SAMPLE_RATE = 24_000
 const CHUNK_CHARS = 240
 /** What an automatic read-aloud says at most: a long reply is mostly on screen anyway. */
@@ -25,7 +30,14 @@ export type SpeakOptions = {
 }
 
 /** Words the voice gets wrong when it reads the letters: spelled on screen, respelled for the ear. */
-const PRONUNCIATIONS: Array<[RegExp, string]> = [[/\bYNAB\b/gi, 'Why nab']]
+const PRONUNCIATIONS: Array<[RegExp, string]> = [
+  [/\bYNAB\b/gi, 'Why nab'],
+  [/\bCLUD SAY\b/g, 'Clud say'],
+  [/\bCLUD\b/g, 'Clud']
+]
+
+/** Emoji and their glue (joiners, variation selectors, skin tones, flags, keycaps): the voice would read them out or choke. */
+const EMOJI = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}‍️⃣]/gu
 
 function respellForVoice(text: string): string {
   return PRONUNCIATIONS.reduce((said, [word, spoken]) => said.replace(word, spoken), text)
@@ -44,6 +56,7 @@ export function prepareSpeech(markdown: string, maxChars = AUTO_MAX_SPOKEN_CHARS
     .replace(/^\s*>\s?/gm, '')
     .replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, '')
     .replace(/[*_~]{1,3}/g, '')
+    .replace(EMOJI, '')
     .replace(/\s+/g, ' ')
     .trim()
   return text.length > maxChars ? `${text.slice(0, maxChars)}…` : text
@@ -65,22 +78,47 @@ export function chunkSpeech(text: string): string[] {
   return chunks
 }
 
-/** Reading aloud is on unless the person turned it off. */
-export function isSpeakingEnabled(): boolean {
+export type SpeechPiece = { text: string; voice: Voice }
+
+/** The pieces to say, each with its voice: CLUD's opening line in his own, the rest in the narrator's. */
+export function speechPieces(markdown: string, maxChars?: number): SpeechPiece[] {
+  const clud = CLUD_LINE.exec(markdown)
+  const rest = clud ? markdown.slice(clud.index + clud[0].length) : markdown
+  const said = (text: string, voice: Voice): SpeechPiece[] =>
+    chunkSpeech(prepareSpeech(text, maxChars)).map((piece) => ({ text: piece, voice }))
+  return [...(clud ? said(clud[0], CLUD) : []), ...said(rest, NARRATOR)]
+}
+
+/** What happens when a reply finishes: it is read aloud, a short jingle plays, or nothing. */
+export type SpeakMode = 'voice' | 'jingle' | 'off'
+
+/** Voice unless the person picked another; the old on/off values ('1' and '0') still read right. */
+export function getSpeakMode(): SpeakMode {
   try {
-    return window.localStorage.getItem(STORAGE_KEY) !== '0'
+    const saved = window.localStorage.getItem(STORAGE_KEY)
+    if (saved === '0') return 'off'
+    return saved === 'jingle' ? 'jingle' : 'voice'
   } catch {
-    return true
+    return 'voice'
   }
 }
 
-export function setSpeakingEnabled(on: boolean): void {
+export function setSpeakMode(mode: SpeakMode): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, on ? '1' : '0')
+    window.localStorage.setItem(STORAGE_KEY, mode === 'voice' ? '1' : mode === 'off' ? '0' : mode)
   } catch {
     // Private mode: the choice just will not be remembered.
   }
-  if (!on) stopSpeaking()
+  if (mode !== 'voice') stopSpeaking()
+}
+
+/** Reading aloud is on unless the person turned it off or chose the jingle. */
+export function isSpeakingEnabled(): boolean {
+  return getSpeakMode() === 'voice'
+}
+
+export function setSpeakingEnabled(on: boolean): void {
+  setSpeakMode(on ? 'voice' : 'off')
 }
 
 export type SpeakScope = 'final' | 'all'
@@ -116,6 +154,8 @@ let queueTail: Promise<unknown> = Promise.resolve()
  */
 type Track = {
   chunks: string[]
+  /** Which voice says each piece, side by side with `chunks`. */
+  voices: Voice[]
   buffers: AudioBuffer[]
   failure: unknown
   index: number
@@ -385,16 +425,21 @@ export function skipSpeech(deltaSeconds: number): void {
   if (progress) seekSpeech(progress.position + deltaSeconds)
 }
 
-async function fetchChunk(text: string, signal: AbortSignal): Promise<AudioBuffer> {
+async function fetchChunk(text: string, voice: Voice, signal: AbortSignal): Promise<AudioBuffer> {
   const response = await fetch(SPEECH_URL, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ input: text, voice: VOICE, lang: LANGUAGE, speed: 1 }),
+    body: JSON.stringify({ input: text, voice: voice.name, lang: voice.lang, speed: voice.speed }),
     signal
   })
   if (!response.ok) throw new Error(`speech server answered ${response.status}`)
   const pcm = new Int16Array(await response.arrayBuffer())
-  const buffer = (audio ??= new AudioContext()).createBuffer(1, pcm.length, SAMPLE_RATE)
+  // Labelling the samples with a lower rate than they were made at plays them slower and lower.
+  const buffer = (audio ??= new AudioContext()).createBuffer(
+    1,
+    pcm.length,
+    SAMPLE_RATE * voice.pitch
+  )
   const channel = buffer.getChannelData(0)
   for (let i = 0; i < pcm.length; i++) channel[i] = pcm[i] / 32768
   return buffer
@@ -403,8 +448,8 @@ async function fetchChunk(text: string, signal: AbortSignal): Promise<AudioBuffe
 /** Makes every piece in order, ahead of the playhead; a failure is left on the track for the loop to find. */
 async function loadChunks(t: Track, signal: AbortSignal): Promise<void> {
   try {
-    for (const text of t.chunks) {
-      t.buffers.push(await fetchChunk(text, signal))
+    for (const [i, text] of t.chunks.entries()) {
+      t.buffers.push(await fetchChunk(text, t.voices[i], signal))
       wake(t)
     }
   } catch (error) {
@@ -492,12 +537,18 @@ async function sayNow(
   mine: number,
   { key = null, maxChars }: { key?: string | null; maxChars?: number }
 ): Promise<boolean> {
-  const chunks = chunkSpeech(prepareSpeech(markdown, maxChars))
-  if (chunks.length === 0) return true
+  const pieces = speechPieces(markdown, maxChars)
+  const chunks = pieces.map((piece) => piece.text)
+  if (chunks.length === 0) {
+    speakLog('nothing left to say after cleaning the text', { key })
+    return true
+  }
+  speakLog('saying', { key, pieces: chunks.length })
   const abort = new AbortController()
   controller = abort
   const t: Track = {
     chunks,
+    voices: pieces.map((piece) => piece.voice),
     buffers: [],
     failure: null,
     index: 0,
@@ -517,7 +568,10 @@ async function sayNow(
   void loadChunks(t, abort.signal)
   try {
     while (t.index < chunks.length) {
-      if (mine !== generation) return true
+      if (mine !== generation) {
+        speakLog('cut off mid-reply by a stop', { key })
+        return true
+      }
       if (t.paused) {
         await waitForChange(t)
         continue
@@ -556,11 +610,13 @@ async function sayNow(
  */
 export function enqueueSpeech(markdown: string, options: SpeakOptions = {}): Promise<boolean> {
   const mine = generation
-  const run = queueTail.then(() =>
-    mine !== generation
-      ? true
-      : sayNow(markdown, mine, { key: options.key, maxChars: options.maxChars })
-  )
+  const run = queueTail.then(() => {
+    if (mine !== generation) {
+      speakLog('dropped from the queue: stopped before its turn', { key: options.key })
+      return true
+    }
+    return sayNow(markdown, mine, { key: options.key, maxChars: options.maxChars })
+  })
   queueTail = run.catch(() => true)
   return run
 }

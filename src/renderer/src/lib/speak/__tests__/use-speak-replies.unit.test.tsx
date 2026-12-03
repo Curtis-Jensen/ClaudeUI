@@ -6,9 +6,16 @@ const speaker = vi.hoisted(() => ({
   isSpeakingEnabled: vi.fn(() => true),
   getSpeakScope: vi.fn((): 'final' | 'all' => 'all'),
   enqueueSpeech: vi.fn((_text: string, _options?: { key?: string }) => Promise.resolve(true)),
-  stopSpeaking: vi.fn()
+  stopSpeaking: vi.fn(),
+  prepareSpeech: vi.fn((text: string) => text)
 }))
 vi.mock('../kokoro-speaker', () => speaker)
+
+const watchdog = vi.hoisted(() => ({
+  cancel: vi.fn(),
+  watchForSilence: vi.fn((_id: string, _chars: number) => watchdog.cancel)
+}))
+vi.mock('../speak-watchdog', () => ({ watchForSilence: watchdog.watchForSilence }))
 
 import { useSpeakReplies } from '../use-speak-replies'
 
@@ -168,6 +175,17 @@ describe('useSpeakReplies — summary only', () => {
     expect(spoken()).toEqual([])
   })
 
+  it('does not read, or call silent, a transcript that loads after the chat opens', () => {
+    speaker.getSpeakScope.mockReturnValue('final')
+    const view = mount({ sessionId: 's1', messages: [], isRunning: false })
+    view.rerender({ sessionId: 's2', messages: [], isRunning: false })
+    const old = { ...reply('old', 'Written last week.'), timestamp: Date.now() - 60_000 }
+    view.rerender({ sessionId: 's2', messages: [prompt('u0'), old], isRunning: false })
+
+    expect(spoken()).toEqual([])
+    expect(watchdog.watchForSilence).not.toHaveBeenCalled()
+  })
+
   it('stays quiet when reading is off, and does not replay it when switched back on', () => {
     speaker.isSpeakingEnabled.mockReturnValue(false)
     const view = mount({ sessionId: 's1', messages: [], isRunning: false })
@@ -202,5 +220,54 @@ describe('useSpeakReplies — first turn of a brand-new chat', () => {
       isRunning: false
     })
     expect(spoken()).toEqual(['All done.'])
+  })
+})
+
+describe('useSpeakReplies — a reply that never sounds is reported', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    speaker.isSpeakingEnabled.mockReturnValue(true)
+    speaker.getSpeakScope.mockReturnValue('final')
+  })
+
+  it('starts watching a reply that arrives after the chat was open, even if no turn was seen running', () => {
+    const view = mount({ sessionId: 's1', messages: [prompt('u1')], isRunning: false })
+    view.rerender({
+      sessionId: 's1',
+      messages: [prompt('u1'), reply('a1', 'Quick answer.')],
+      isRunning: false
+    })
+    expect(watchdog.watchForSilence).toHaveBeenCalledWith('a1', 'Quick answer.'.length)
+  })
+
+  it('does not watch replies that were already there when the chat was opened', () => {
+    mount({ sessionId: 's1', messages: [prompt('u1'), reply('a1', 'Old.')], isRunning: false })
+    expect(watchdog.watchForSilence).not.toHaveBeenCalled()
+  })
+
+  it('does not watch while reading aloud is off', () => {
+    speaker.isSpeakingEnabled.mockReturnValue(false)
+    const view = mount({ sessionId: 's1', messages: [prompt('u1')], isRunning: false })
+    view.rerender({
+      sessionId: 's1',
+      messages: [prompt('u1'), reply('a1', 'Quick answer.')],
+      isRunning: false
+    })
+    expect(watchdog.watchForSilence).not.toHaveBeenCalled()
+  })
+
+  it('stops watching when the next turn starts', () => {
+    const view = mount({ sessionId: 's1', messages: [prompt('u1')], isRunning: false })
+    view.rerender({
+      sessionId: 's1',
+      messages: [prompt('u1'), reply('a1', 'Quick answer.')],
+      isRunning: false
+    })
+    view.rerender({
+      sessionId: 's1',
+      messages: [prompt('u1'), reply('a1', 'Quick answer.'), prompt('u2')],
+      isRunning: true
+    })
+    expect(watchdog.cancel).toHaveBeenCalled()
   })
 })

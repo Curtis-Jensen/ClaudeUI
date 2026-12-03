@@ -1,12 +1,17 @@
 import { useEffect, useState } from 'react'
-import { isSpeakingEnabled, setSpeakingEnabled, speak } from '../../lib/speak/kokoro-speaker'
+import { getSpeakMode, setSpeakMode, speak, type SpeakMode } from '../../lib/speak/kokoro-speaker'
+import { playDoneJingle, playToggle } from '../../lib/speak/sfx'
 import { SPEAK_UNREACHABLE_EVENT } from '../../lib/speak/use-speak-replies'
 
 const START_HINT = 'Voice server is not running. In a terminal: ~/Tools/voice/start-kokoro.sh'
 
-/** A small speaker button: reads my replies aloud in the local Kokoro voice. */
+/** Each click moves to the next mode: voice, then the done jingle, then nothing. */
+const NEXT_MODE: Record<SpeakMode, SpeakMode> = { voice: 'jingle', jingle: 'off', off: 'voice' }
+
+/** A small speaker button: reads my replies aloud in the local Kokoro voice, plays a jingle when done, or stays quiet. */
 export function SpeakToggle(): React.JSX.Element {
-  const [on, setOn] = useState(isSpeakingEnabled)
+  const [mode, setMode] = useState(getSpeakMode)
+  const on = mode === 'voice'
   const [unreachable, setUnreachable] = useState(false)
 
   useEffect(() => {
@@ -16,34 +21,42 @@ export function SpeakToggle(): React.JSX.Element {
   }, [])
 
   const toggle = (): void => {
-    const next = !on
-    setOn(next)
-    setSpeakingEnabled(next)
-    if (!next) return
-    // A click is the gesture that lets the browser play sound, and it tells us at once
-    // whether the voice server is up.
+    const next = NEXT_MODE[mode]
+    setMode(next)
+    setSpeakMode(next)
     setUnreachable(false)
-    void speak('Voice on.').then((reached) => setUnreachable(!reached))
+    // A click is the gesture that lets the browser play sound; each mode answers with its own sound.
+    if (next === 'voice') {
+      // It also tells us at once whether the voice server is up.
+      void speak('Voice on.').then((reached) => setUnreachable(!reached))
+    } else if (next === 'jingle') {
+      playDoneJingle()
+    } else {
+      playToggle(false)
+    }
   }
 
   const title = unreachable
     ? START_HINT
-    : on
-      ? 'Reading replies aloud. Click to turn off.'
-      : 'Read replies aloud'
+    : mode === 'voice'
+      ? 'Reading replies aloud. Click for a jingle instead.'
+      : mode === 'jingle'
+        ? 'Playing a jingle when done. Click to turn off.'
+        : 'Quiet. Click to read replies aloud.'
 
   return (
     <button
       type="button"
       data-testid="SpeakToggle"
       data-enter-sends
-      aria-pressed={on}
+      data-mode={mode}
+      aria-pressed={mode !== 'off'}
       onClick={toggle}
       title={title}
       className={`pointer-events-auto w-7 h-7 flex items-center justify-center rounded-full border border-border bg-bg-tertiary transition-colors cursor-default ${
         unreachable
           ? 'text-red-400'
-          : on
+          : mode !== 'off'
             ? 'text-accent'
             : 'text-text-muted hover:text-text-primary'
       }`}
@@ -58,16 +71,26 @@ export function SpeakToggle(): React.JSX.Element {
         strokeLinecap="round"
         strokeLinejoin="round"
       >
-        <path d="M11 5L6 9H3v6h3l5 4V5z" />
-        {on ? (
+        {mode === 'jingle' ? (
           <>
-            <path d="M15.5 8.5a5 5 0 0 1 0 7" />
-            <path d="M18.5 5.5a9 9 0 0 1 0 13" />
+            <path d="M9 18V5l12-2v13" />
+            <circle cx="6" cy="18" r="3" />
+            <circle cx="18" cy="16" r="3" />
           </>
         ) : (
           <>
-            <path d="M16 9l5 6" />
-            <path d="M21 9l-5 6" />
+            <path d="M11 5L6 9H3v6h3l5 4V5z" />
+            {on ? (
+              <>
+                <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+                <path d="M18.5 5.5a9 9 0 0 1 0 13" />
+              </>
+            ) : (
+              <>
+                <path d="M16 9l5 6" />
+                <path d="M21 9l-5 6" />
+              </>
+            )}
           </>
         )}
       </svg>
