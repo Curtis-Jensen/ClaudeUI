@@ -5,6 +5,7 @@ import { useContextMenu } from '../../hooks/useContextMenu'
 import { useSessionStore } from '../../stores/session-store'
 import { setProjectName, useProjectNames } from '../../lib/project-names'
 import { requestProjectEmoji, setProjectEmoji, useProjectEmojis } from '../../lib/project-emojis'
+import { setProjectPinned, usePinnedProjects } from '../../lib/pinned-projects'
 import {
   PROJECT_DRAG_TYPE,
   SESSION_DRAG_TYPE,
@@ -111,6 +112,8 @@ export const DirectoryItem = memo(function DirectoryItem({
   // An emoji in place of the folder icon, picked by the title model the first time the header shows.
   const projectEmojis = useProjectEmojis()
   const emoji = projectEmojis[nameKey]
+  // Pinned: kept at the top and left out of "Select all", so hiding everything spares it.
+  const pinned = usePinnedProjects().has(nameKey)
   const askEmoji = useCallback(
     (force = false) =>
       requestProjectEmoji(
@@ -289,6 +292,19 @@ export const DirectoryItem = memo(function DirectoryItem({
               {displayName}
             </span>
           )}
+          {pinned && (
+            <svg
+              data-testid="DirectoryItem.pinned"
+              aria-label="Pinned"
+              width="11"
+              height="11"
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              className="shrink-0 text-text-muted"
+            >
+              <path d="M16 3l5 5-3 1-4 4 1 5-2 2-4-4-5 5-1-1 5-5-4-4 2-2 5 1 4-4z" />
+            </svg>
+          )}
           <span className="text-[10px] text-text-muted">{group.sessions.length}</span>
           {/* The right-click menu for touch screens, where iOS never fires a context-menu.
             Not rendered on pointer devices: right-click covers them and the button would
@@ -445,6 +461,17 @@ export const DirectoryItem = memo(function DirectoryItem({
             className="w-full text-left px-3 py-1.5 text-[12px] text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors cursor-default"
           >
             Rename project...
+          </button>
+          <button
+            role="menuitem"
+            data-testid="DirectoryItem.pin"
+            onClick={() => {
+              menu.close()
+              setProjectPinned(nameKey, !pinned)
+            }}
+            className="w-full text-left px-3 py-1.5 text-[12px] text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors cursor-default"
+          >
+            {pinned ? 'Unpin project' : 'Pin project'}
           </button>
           <button
             role="menuitem"

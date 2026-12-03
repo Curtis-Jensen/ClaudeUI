@@ -4,6 +4,7 @@ import { useSessionStore } from '../../stores/session-store'
 import { useArchivedChats, useArchivedChatsRefresh } from '../../lib/archived-chats'
 import { useAppMode, useProfile, useProfileRefresh } from '../../lib/profile'
 import { expandDir, toggleDirExpanded, useExpandedDirs } from '../../lib/expanded-dirs'
+import { usePinnedProjects } from '../../lib/pinned-projects'
 import { isInsideOrEqual, KID_PROFILE_NAME } from '../../../../shared/profile'
 import type { DirectoryGroup, EngineId, SessionInfo, WorktreeInfo } from '../../../../shared/types'
 import { useAutomationStore } from '../../stores/automation-store'
@@ -252,6 +253,7 @@ export function Sidebar({
   // its group's: a transcript cli.js relocated into a worktree's project dir is
   // listed under its home group, so the group key names a dir the file is not in
   // — and `writeCustomTitle` appends, so it would CREATE a stray one-line
+  const pinnedProjects = usePinnedProjects()
   // transcript there.
   const findProjectKey = useCallback(
     (sessionId: string): string | undefined => {
@@ -870,7 +872,7 @@ export function Sidebar({
             ...group,
             sessions: group.sessions.filter((s) => !isArchivedAway(s.sessionId))
           }))
-    // Most recently used project first, and each project's chats newest first.
+    // Pinned projects first, then most recently used, and each project's chats newest first.
     const newestIn = (group: DirectoryGroup): number =>
       group.sessions.reduce((max, s) => Math.max(max, s.lastActivityAt), 0)
     return visibleResult
@@ -878,7 +880,7 @@ export function Sidebar({
         ...group,
         sessions: [...group.sessions].sort((a, b) => b.lastActivityAt - a.lastActivityAt)
       }))
-      .sort((a, b) => newestIn(b) - newestIn(a))
+      .sort((a, b) => isPinned(b) - isPinned(a) || newestIn(b) - newestIn(a))
   }, [
     directories,
     sidebarSessions,
@@ -901,6 +903,8 @@ export function Sidebar({
             group.sessions.every((s) => hiddenSessionSet.has(s.sessionId)))
       ),
     [augmentedDirs, hiddenProjectSet, hiddenSessionSet]
+    const isPinned = (group: DirectoryGroup): number =>
+      pinnedProjects.has(group.projectKey || group.cwd) ? 1 : 0
   )
 
   // Opening a thread opens its folder. Runs once per newly active thread, so a folder the
@@ -908,6 +912,7 @@ export function Sidebar({
   const expandedForSession = useRef<string | null>(null)
   useEffect(() => {
     if (!activeSessionId || expandedForSession.current === activeSessionId) return
+    pinnedProjects,
     const group = augmentedDirs.find((g) => g.sessions.some((s) => s.sessionId === activeSessionId))
     if (!group) return
     expandedForSession.current = activeSessionId
@@ -958,10 +963,15 @@ export function Sidebar({
       return next
     })
   }, [])
-  const selectAll = useCallback(
-    (): void => setSelectedIds(new Set(visibleSessionIds)),
-    [visibleSessionIds]
-  )
+  // "All" leaves pinned projects out, so selecting everything and hiding it spares them.
+  const selectAll = useCallback((): void => {
+    const pinnedIds = new Set(
+      augmentedDirs
+        .filter((group) => pinnedProjects.has(group.projectKey || group.cwd))
+        .flatMap((group) => group.sessions.map((s) => s.sessionId))
+    )
+    setSelectedIds(new Set(visibleSessionIds.filter((id) => !pinnedIds.has(id))))
+  }, [visibleSessionIds, augmentedDirs, pinnedProjects])
   const selectArchived = useCallback(
     (): void => setSelectedIds(new Set(visibleSessionIds.filter((id) => archivedIds.has(id)))),
     [visibleSessionIds, archivedIds]

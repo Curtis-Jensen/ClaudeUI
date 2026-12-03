@@ -139,6 +139,7 @@ describe('DirectoryItem ⋯ button', () => {
       'View worktrees',
       'New session here',
       'Rename project...',
+      'Pin project',
       'Pick an emoji',
       'Hide project',
       'Delete project...'
