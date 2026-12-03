@@ -60,15 +60,70 @@ export function useProjectEmojis(): Readonly<Record<string, string>> {
   return useSyncExternalStore(subscribe, () => emojis)
 }
 
+// The title model usually ignores "start with an emoji", so words in the project's
+// name, its chats and the model's title pick one instead. First match wins.
+const KEYWORD_EMOJIS: readonly (readonly [RegExp, string])[] = [
+  [/chess/i, '♟️'],
+  [/catan|board ?game|dice/i, '🎲'],
+  [/game|unity|platformer|rts|fighter|tetris|pentris/i, '🎮'],
+  [/music|song|audio|midi|ace-?step/i, '🎵'],
+  [/voice|speech|speak|whisper|kokoro|dictat/i, '🎙️'],
+  [/phone|mobile|ios|android/i, '📱'],
+  [/budget|ynab|money|finance|paycheck|bank/i, '💰'],
+  [/to ?do|task|checklist/i, '✅'],
+  [/snow|winter/i, '❄️'],
+  [/test|qa\b|spec/i, '🧪'],
+  [/bug|debug|fix/i, '🐛'],
+  [/backup|archive/i, '💾'],
+  [/claude|\bai\b|agent|bot|llm/i, '🤖'],
+  [/\bui\b|design|style|theme|blur|background|landing/i, '🎨'],
+  [/api|server|backend|endpoint/i, '🔌'],
+  [/crm|sales|customer|lead/i, '🤝'],
+  [/doc|notes|readme|write|blog/i, '📝'],
+  [/data|sql|database|sheet/i, '🗄️'],
+  [/web|site|html|browser/i, '🌐'],
+  [/prototype|sandbox|scratch|trial|experiment/i, '🧪']
+]
+
+const PALETTE = [
+  '🚀',
+  '🛠️',
+  '📦',
+  '💡',
+  '🌱',
+  '⭐',
+  '🔥',
+  '🧩',
+  '⚙️',
+  '🪐',
+  '🌊',
+  '🍀',
+  '🦊',
+  '🐙',
+  '🌵'
+]
+
+function keywordEmoji(text: string): string {
+  return KEYWORD_EMOJIS.find(([re]) => re.test(text))?.[1] ?? ''
+}
+
+/** A steady pick from the palette, so a project with no keyword keeps the same emoji across runs. */
+function paletteEmoji(key: string): string {
+  let hash = 0
+  for (const ch of key) hash = (hash * 31 + ch.charCodeAt(0)) | 0
+  return PALETTE[Math.abs(hash) % PALETTE.length]
+}
+
 // One model call at a time, so a first launch with many projects doesn't fire them all at once.
-// A project is asked about once per app run (a failed answer waits for the next run).
+// A project is asked about once per app run unless the user asks for a new one.
 const asked = new Set<string>()
 let queue: Promise<void> = Promise.resolve()
 
 /**
- * Ask the title model for an emoji that fits the project, from its name and a few
- * chat titles. Skipped when the project already has an entry or was asked about
- * this run, unless `force`; a failed or emoji-less answer leaves no entry.
+ * Give the project an emoji that fits it: the title model's, when it starts its
+ * answer with one, else one matched from words in the name and chat titles, else
+ * a palette pick. Skipped when the project already has an entry or was asked
+ * about this run, unless `force`, which also never gives back the current one.
  */
 export function requestProjectEmoji(
   key: string,
@@ -82,15 +137,25 @@ export function requestProjectEmoji(
   const text =
     `A coding project folder named "${projectName}".` +
     (titles.length ? ` Some chats in it:\n${titles.map((t) => `- ${t}`).join('\n')}` : '')
+  const current = emojis[key] ?? ''
   queue = queue.then(async () => {
+    let title = ''
     try {
-      const title = await window.api.generateTitle(text)
-      const emoji = title ? firstGrapheme(title) : ''
-      // generateTitle falls back to 💬 when the model gave no emoji; that says nothing about the project.
-      if (/^\p{Extended_Pictographic}/u.test(emoji) && emoji !== '💬') setProjectEmoji(key, emoji)
+      title = (await window.api.generateTitle(text)) ?? ''
     } catch (err) {
-      window.api?.logError('ProjectEmoji', `failed for ${key}: ${err}`)
+      window.api?.logError('ProjectEmoji', `model failed for ${key}: ${err}`)
     }
+    const fresh = (e: string): boolean => !!e && (!force || e !== current)
+    const first = firstGrapheme(title)
+    // generateTitle adds 💬 when the model gave no emoji; that says nothing about the project.
+    const fromModel = /^\p{Extended_Pictographic}/u.test(first) && first !== '💬' ? first : ''
+    const fromWords = keywordEmoji(`${projectName}\n${title}\n${titles.join('\n')}`)
+    let emoji = [fromModel, fromWords, force ? '' : paletteEmoji(key)].find(fresh)
+    if (!emoji) {
+      const others = PALETTE.filter((e) => e !== current)
+      emoji = others[Math.floor(Math.random() * others.length)]
+    }
+    setProjectEmoji(key, emoji)
   })
 }
 
