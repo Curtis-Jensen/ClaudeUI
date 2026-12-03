@@ -138,6 +138,8 @@ describe('DirectoryItem ⋯ button', () => {
     expect(items.map((i) => i.textContent)).toEqual([
       'View worktrees',
       'New session here',
+      'Rename project...',
+      'Pick an emoji',
       'Hide project',
       'Delete project...'
     ])

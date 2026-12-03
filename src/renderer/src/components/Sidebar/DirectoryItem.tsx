@@ -4,6 +4,7 @@ import { SessionItem } from './SessionItem'
 import { useContextMenu } from '../../hooks/useContextMenu'
 import { useSessionStore } from '../../stores/session-store'
 import { setProjectName, useProjectNames } from '../../lib/project-names'
+import { requestProjectEmoji, setProjectEmoji, useProjectEmojis } from '../../lib/project-emojis'
 import {
   PROJECT_DRAG_TYPE,
   SESSION_DRAG_TYPE,
@@ -107,6 +108,22 @@ export const DirectoryItem = memo(function DirectoryItem({
   const projectNames = useProjectNames()
   const nameKey = group.projectKey || group.cwd
   const displayName = projectNames[nameKey] ?? group.folderName
+  // An emoji in place of the folder icon, picked by the title model the first time the header shows.
+  const projectEmojis = useProjectEmojis()
+  const emoji = projectEmojis[nameKey]
+  const askEmoji = useCallback(
+    (force = false) =>
+      requestProjectEmoji(
+        nameKey,
+        displayName,
+        group.sessions.map((s) => s.aiTitle || s.title),
+        force
+      ),
+    [nameKey, displayName, group.sessions]
+  )
+  useEffect(() => {
+    if (!flat && emoji === undefined) askEmoji()
+  }, [flat, emoji, askEmoji])
   const projectFolders = useProjectFolders()
   const tabFolders = projectFolders.folders.filter((f) => f.mode === folderMode)
   const [renaming, setRenaming] = useState(false)
@@ -221,19 +238,28 @@ export const DirectoryItem = memo(function DirectoryItem({
               <path d="M8 5l8 7-8 7z" />
             </svg>
           </span>
-          <svg
-            width="15"
-            height="15"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="shrink-0 text-text-muted"
-          >
-            <path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z" />
-          </svg>
+          {emoji ? (
+            <span
+              data-testid="DirectoryItem.emoji"
+              className="shrink-0 w-[15px] text-center text-[14px] leading-none"
+            >
+              {emoji}
+            </span>
+          ) : (
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="shrink-0 text-text-muted"
+            >
+              <path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z" />
+            </svg>
+          )}
           {renaming ? (
             <input
               data-testid="DirectoryItem.renameInput"
@@ -420,6 +446,30 @@ export const DirectoryItem = memo(function DirectoryItem({
           >
             Rename project...
           </button>
+          <button
+            role="menuitem"
+            data-testid="DirectoryItem.newEmoji"
+            onClick={() => {
+              menu.close()
+              askEmoji(true)
+            }}
+            className="w-full text-left px-3 py-1.5 text-[12px] text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors cursor-default"
+          >
+            {emoji ? 'New emoji' : 'Pick an emoji'}
+          </button>
+          {emoji && (
+            <button
+              role="menuitem"
+              data-testid="DirectoryItem.removeEmoji"
+              onClick={() => {
+                menu.close()
+                setProjectEmoji(nameKey, '')
+              }}
+              className="w-full text-left px-3 py-1.5 text-[12px] text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors cursor-default"
+            >
+              Remove emoji
+            </button>
+          )}
           {folders && tabFolders.length > 0 && (
             <div role="separator" className="h-px bg-border my-1" />
           )}
