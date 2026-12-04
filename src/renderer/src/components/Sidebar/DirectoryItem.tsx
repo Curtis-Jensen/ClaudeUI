@@ -192,6 +192,8 @@ export const DirectoryItem = memo(function DirectoryItem({
   const pickedCount = rowIds.filter((id) => selectedIds?.has(id)).length
   const allSelected = rowIds.length > 0 && pickedCount === rowIds.length
   const someSelected = pickedCount > 0
+  // A pinned project with no chats to show stays listed, just greyed out a little.
+  const pinnedEmpty = pinned && rows.length === 0
 
   return (
     <div data-testid="DirectoryItem" data-id={group.projectKey || group.cwd}>
@@ -211,7 +213,7 @@ export const DirectoryItem = memo(function DirectoryItem({
               : undefined
           }
           style={{ padding: '0 5px' }}
-          className={`flex items-center gap-2.5 h-8 rounded-md text-[13px] cursor-default transition-colors text-text-secondary hover:text-text-primary hover:bg-bg-hover ${hidden ? 'opacity-45 italic' : ''}`}
+          className={`flex items-center gap-2.5 h-8 rounded-md text-[13px] cursor-default transition-colors text-text-secondary hover:text-text-primary hover:bg-bg-hover ${hidden ? 'opacity-45 italic' : pinnedEmpty ? 'opacity-60' : ''}`}
         >
           {selecting && (
             <input
