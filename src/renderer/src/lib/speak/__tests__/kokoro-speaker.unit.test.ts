@@ -48,12 +48,9 @@ describe('chunkSpeech', () => {
 })
 
 describe('speechPieces', () => {
-  it("says CLUD's opening line pitched down and the rest in the narrator's normal voice", () => {
-    const pieces = speechPieces('🦴 CLUD SAY: CLUD fix bug.\n\nThe test passes now.')
-    expect(pieces.map((piece) => piece.text)).toEqual([
-      'Clud say: Clud fix bug.',
-      'The test passes now.'
-    ])
+  it("says CLUD's opening line without its label, pitched down, and the rest in the narrator's normal voice", () => {
+    const pieces = speechPieces('🦴 CLUD SAY: Clud fix bug.\n\nThe test passes now.')
+    expect(pieces.map((piece) => piece.text)).toEqual(['Clud fix bug.', 'The test passes now.'])
     expect(pieces[0].voice.pitch).toBeLessThan(1)
     expect(pieces[1].voice.pitch).toBe(1)
   })

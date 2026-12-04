@@ -14,7 +14,8 @@ export type Voice = { name: string; lang: string; speed: number; pitch: number }
 const NARRATOR: Voice = { name: 'bm_daniel', lang: 'en-gb', speed: 1, pitch: 1 }
 /** CLUD, the caveman: the opening "🦴 CLUD SAY:" line is Fenrir pitched 30% down, talked fast so it lands just under normal pace. */
 const CLUD: Voice = { name: 'am_fenrir', lang: 'en-us', speed: 1.3, pitch: 0.7 }
-const CLUD_LINE = /^\s*🦴\s*CLUD SAY:[^\n]*/u
+/** The label is only on screen: the voice says just the words after it. */
+const CLUD_LINE = /^\s*🦴\s*CLUD SAY:\s*([^\n]*)/u
 const SAMPLE_RATE = 24_000
 const CHUNK_CHARS = 240
 /** What an automatic read-aloud says at most: a long reply is mostly on screen anyway. */
@@ -86,7 +87,7 @@ export function speechPieces(markdown: string, maxChars?: number): SpeechPiece[]
   const rest = clud ? markdown.slice(clud.index + clud[0].length) : markdown
   const said = (text: string, voice: Voice): SpeechPiece[] =>
     chunkSpeech(prepareSpeech(text, maxChars)).map((piece) => ({ text: piece, voice }))
-  return [...(clud ? said(clud[0], CLUD) : []), ...said(rest, NARRATOR)]
+  return [...(clud ? said(clud[1], CLUD) : []), ...said(rest, NARRATOR)]
 }
 
 /** What happens when a reply finishes: it is read aloud, a short jingle plays, or nothing. */
@@ -165,6 +166,8 @@ type Track = {
   paused: boolean
   /** Bumped by every jump, so a piece that ended just as the person jumped is not counted. */
   epoch: number
+  /** Stopped on its own by `stopCurrentSpeech`; what is queued behind it still plays. */
+  cancelled: boolean
   source: AudioBufferSourceNode | null
   /** Silences the sound now and ends `playSlice` with false. */
   halt: (() => void) | null
@@ -532,6 +535,20 @@ export function stopSpeaking(): void {
   notifySpeaking()
 }
 
+/**
+ * Stops only the message being said: a reply queued behind it (a turn's closing summary that
+ * arrived while the person was listening to an earlier message) is still read after it.
+ */
+export function stopCurrentSpeech(): void {
+  const t = track
+  if (!t) return
+  t.cancelled = true
+  controller?.abort()
+  controller = null
+  t.halt?.()
+  wake(t)
+}
+
 async function sayNow(
   markdown: string,
   mine: number,
@@ -556,6 +573,7 @@ async function sayNow(
     startedAt: null,
     paused: false,
     epoch: 0,
+    cancelled: false,
     source: null,
     halt: null,
     nudge: null
@@ -570,6 +588,10 @@ async function sayNow(
     while (t.index < chunks.length) {
       if (mine !== generation) {
         speakLog('cut off mid-reply by a stop', { key })
+        return true
+      }
+      if (t.cancelled) {
+        speakLog('stopped on its own, the queue carries on', { key })
         return true
       }
       if (t.paused) {
