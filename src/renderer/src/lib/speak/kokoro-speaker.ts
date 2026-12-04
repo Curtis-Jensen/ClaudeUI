@@ -207,6 +207,12 @@ export function isSpeechPlaying(): boolean {
   return track?.source != null
 }
 
+/** Is CLUD's own voice sounding right now (his opening line, not the narrator after it)? */
+export function isCludSpeaking(): boolean {
+  const t = track
+  return t != null && !t.paused && t.startedAt !== null && t.voices[t.index] === CLUD
+}
+
 /** Is there a message being said (or held on pause) at all, whether or not it has a play button? */
 export function isSpeechActive(): boolean {
   return track !== null
@@ -479,6 +485,8 @@ function playSlice(t: Track, buffer: AudioBuffer): Promise<boolean> {
       if (t.source === source) {
         t.source = null
         t.startedAt = null
+        // A piece ended: the face hears which voice (if any) is talking now.
+        notifySpeaking()
       }
       if (t.halt === halt) t.halt = null
       resolve(finished)
@@ -509,6 +517,7 @@ function playSlice(t: Track, buffer: AudioBuffer): Promise<boolean> {
         if (settled) return
         t.startedAt = context.currentTime
         source.start(0, t.offset)
+        notifySpeaking()
       },
       (error) => {
         console.warn('[speak] audio engine would not start', error)

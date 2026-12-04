@@ -18,7 +18,7 @@ import {
   type Ball
 } from '../../lib/face-throw'
 import { isHoopEnabled } from '../../lib/hoop-setting'
-import { getSpeakingKey, isSpeechPaused, subscribeSpeaking } from '../../lib/speak/kokoro-speaker'
+import { isCludSpeaking, subscribeSpeaking } from '../../lib/speak/kokoro-speaker'
 import { playHappyNoise } from '../../lib/speak/pet-sound'
 import {
   playBounce,
@@ -116,11 +116,9 @@ export function FaceCorner({
   const faceRef = useRef<HTMLButtonElement>(null)
   const flyRef = useRef<HTMLDivElement>(null)
   const [gaze, setGaze] = useState<Gaze>(NO_GAZE)
-  // While the voice reads a reply out loud (not paused), the face turns into Clud the caveman.
-  const talking = useSyncExternalStore(
-    subscribeSpeaking,
-    () => getSpeakingKey() !== null && !isSpeechPaused()
-  )
+  // While Clud's own voice says his opening line, the face turns into Clud the caveman; the
+  // narrator's part after it gets the normal face back.
+  const talking = useSyncExternalStore(subscribeSpeaking, isCludSpeaking)
 
   // A new thread: the face hops in from the left edge of the window to its corner. While it
   // does, an overlay carries it (a copy at the corner's spot) and the corner itself stays empty.
