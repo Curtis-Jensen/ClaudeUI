@@ -22,6 +22,7 @@ const INK = 'var(--thread-ink, #2a1405)'
 const CREAM = 'var(--thread-cream, #fff4dc)'
 const SPARK = '#fff3b0'
 const WATER = '#9fd8ff'
+const HAIR = '#5a3416'
 
 // A 48 by 48 drawing. The head spans rows 2 to 46, so its top third ends near row 17: the eyes
 // are centred on row 15.
@@ -235,6 +236,42 @@ function MarkDrawing({ mark, index }: { mark: Mark; index: number }): React.JSX.
   )
 }
 
+/**
+ * Clud the caveman, worn over the face while the voice talks: shaggy hair with a bone stuck in
+ * it, one thick brow across both eyes, and a mouth that flaps open and shut.
+ */
+function CavemanDress(): React.JSX.Element {
+  return (
+    <g data-testid="MoodFace.caveman">
+      <path
+        d="M5 12Q7 1 24 0Q41 1 43 12L40 8L37 10L34 6L30 9L27 5L24 8L21 5L18 9L14 6L11 10L8 8Z"
+        fill={HAIR}
+        stroke={OUTLINE}
+        strokeWidth={0.8}
+        strokeLinejoin="round"
+      />
+      <g transform="rotate(-12 24 -1)" fill={CREAM} stroke={OUTLINE} strokeWidth={0.8}>
+        <rect x={16} y={-2.2} width={16} height={2.4} />
+        <circle cx={16} cy={-2.4} r={1.7} />
+        <circle cx={16} cy={0.4} r={1.7} />
+        <circle cx={32} cy={-2.4} r={1.7} />
+        <circle cx={32} cy={0.4} r={1.7} />
+      </g>
+      <path
+        d="M10 9.5Q24 6 38 9.5"
+        fill="none"
+        stroke={INK}
+        strokeWidth={2.8}
+        strokeLinecap="round"
+      />
+      <g className="caveman-talk">
+        <ellipse cx={24} cy={31} rx={5.5} ry={4} fill={INK} />
+        <rect x={21} y={27.4} width={2.6} height={2} rx={0.4} fill={CREAM} />
+      </g>
+    </g>
+  )
+}
+
 /** How far the face sits from the panel's right edge: clear of the scrollbar. */
 export const MOOD_FACE_INSET_PX = 24
 const MOOD_FACE_GAP_PX = 8
@@ -288,6 +325,7 @@ export function MoodFace({
   size = 40,
   gaze = NO_GAZE,
   ball = false,
+  caveman = false,
   className = '',
   style
 }: {
@@ -298,6 +336,8 @@ export function MoodFace({
   gaze?: Gaze
   /** Basketball lines over the head: the face is being thrown. */
   ball?: boolean
+  /** Clud the caveman's hair, brow and talking mouth: the voice is speaking. */
+  caveman?: boolean
   className?: string
   style?: React.CSSProperties
 }): React.JSX.Element {
@@ -382,7 +422,8 @@ export function MoodFace({
               </g>
             </g>
           </g>
-          {look.thought && <ThoughtBubble />}
+          {caveman && <CavemanDress />}
+          {look.thought && !caveman && <ThoughtBubble />}
           {look.marks?.map((mark, index) => (
             <MarkDrawing key={`${mark.kind}-${mark.x},${mark.y}`} mark={mark} index={index} />
           ))}

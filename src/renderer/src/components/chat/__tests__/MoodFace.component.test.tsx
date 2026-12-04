@@ -69,4 +69,17 @@ describe('MoodFace', () => {
     const { container } = render(<MoodFace mood="thinking" />)
     expect(container.querySelector('svg')?.style.overflow).toBe('visible')
   })
+
+  it('dresses up as the caveman only when asked, with a talking mouth', () => {
+    const { container, rerender } = render(<MoodFace mood="calm" />)
+    expect(screen.queryByTestId('MoodFace.caveman')).toBeNull()
+    rerender(<MoodFace mood="calm" caveman />)
+    expect(screen.getByTestId('MoodFace.caveman')).toBeInTheDocument()
+    expect(container.querySelector('.caveman-talk')).not.toBeNull()
+  })
+
+  it('the caveman hides the thought bubble so it does not cover the bone', () => {
+    render(<MoodFace mood="thinking" caveman />)
+    expect(screen.queryByTestId('MoodFace.thought')).toBeNull()
+  })
 })

@@ -601,6 +601,19 @@ html[data-shell='web'] #root {
 .mark-fall {
   animation: mark-fall 2.6s ease-in infinite;
 }
+/* The caveman face's mouth flaps open and shut while the voice talks. */
+.caveman-talk {
+  transform-origin: 24px 31px;
+  animation: caveman-talk 0.26s ease-in-out infinite alternate;
+}
+@keyframes caveman-talk {
+  from {
+    transform: scaleY(0.25);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
 
 @keyframes face-breathe {
   0%,
@@ -759,6 +772,7 @@ html[data-shell='web'] #root {
   .mark-fall,
   .thought-bob,
   .mood-blink,
+  .caveman-talk,
   .face-march,
   .face-hop {
     animation: none;

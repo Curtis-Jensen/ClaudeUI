@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import type { Mood } from '../../../../shared/mood'
 import { caretPoint, gazeToward, NO_GAZE, type Gaze } from '../../lib/face-gaze'
@@ -18,6 +18,7 @@ import {
   type Ball
 } from '../../lib/face-throw'
 import { isHoopEnabled } from '../../lib/hoop-setting'
+import { getSpeakingKey, isSpeechPaused, subscribeSpeaking } from '../../lib/speak/kokoro-speaker'
 import { playHappyNoise } from '../../lib/speak/pet-sound'
 import {
   playBounce,
@@ -115,6 +116,11 @@ export function FaceCorner({
   const faceRef = useRef<HTMLButtonElement>(null)
   const flyRef = useRef<HTMLDivElement>(null)
   const [gaze, setGaze] = useState<Gaze>(NO_GAZE)
+  // While the voice reads a reply out loud (not paused), the face turns into Clud the caveman.
+  const talking = useSyncExternalStore(
+    subscribeSpeaking,
+    () => getSpeakingKey() !== null && !isSpeechPaused()
+  )
 
   // A new thread: the face hops in from the left edge of the window to its corner. While it
   // does, an overlay carries it (a copy at the corner's spot) and the corner itself stays empty.
@@ -532,7 +538,12 @@ export function FaceCorner({
           <div style={{ width: size, height: size }} />
         ) : (
           <div key={pets} className={pets > 0 ? 'pet-bounce' : undefined}>
-            <MoodFace mood={pleased ? 'happy' : (previewMood ?? mood)} size={size} gaze={gaze} />
+            <MoodFace
+              mood={pleased ? 'happy' : (previewMood ?? mood)}
+              size={size}
+              gaze={gaze}
+              caveman={talking}
+            />
           </div>
         )}
       </button>
@@ -672,7 +683,7 @@ export function FaceCorner({
             }}
             className="cursor-grab select-none"
           >
-            <MoodFace mood={previewMood ?? mood} size={size} gaze={gaze} ball />
+            <MoodFace mood={previewMood ?? mood} size={size} gaze={gaze} ball caveman={talking} />
           </div>,
           document.body
         )}
