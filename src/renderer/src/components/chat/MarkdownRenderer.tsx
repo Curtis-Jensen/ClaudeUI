@@ -1,10 +1,24 @@
 import { memo } from 'react'
-import ReactMarkdown from 'react-markdown'
+import ReactMarkdown, { defaultUrlTransform, type UrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { MarkdownImage, localImagePath } from './MarkdownImage'
 
 const plugins = [remarkGfm]
 
+// The default transform strips `file:`, `data:` and Windows drive paths
+// (`C:` reads as a protocol). Keep them for images only; MarkdownImage decides
+// what actually loads.
+const urlTransform: UrlTransform = (url, key, node) => {
+  if (node.tagName === 'img' && key === 'src') {
+    if (/^data:image\//i.test(url) || localImagePath(url)) return url
+  }
+  return defaultUrlTransform(url)
+}
+
 const components = {
+  img: ({ src, alt }: { src?: string | Blob; alt?: string }) => (
+    <MarkdownImage src={typeof src === 'string' ? src : undefined} alt={alt} />
+  ),
   pre: ({ children }: { children?: React.ReactNode }) => (
     <pre className="bg-bg-secondary border border-border rounded-md p-3 my-2 overflow-x-auto text-[11px] font-mono leading-[1.6]">
       {children}
@@ -76,7 +90,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
 }): React.JSX.Element {
   return (
     <div data-testid="MarkdownRenderer">
-      <ReactMarkdown remarkPlugins={plugins} components={components}>
+      <ReactMarkdown remarkPlugins={plugins} components={components} urlTransform={urlTransform}>
         {content}
       </ReactMarkdown>
     </div>
