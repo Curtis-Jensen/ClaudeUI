@@ -1201,7 +1201,8 @@ export function createWebSocketApi(connection: RemoteConnection): ClaudeAPI {
     refreshPrices: () => unwrap('usage:refresh-prices'),
 
     getUsagePace: () => unwrap('usage-pace:get'),
-    checkUsagePace: () => unwrap('usage-pace:check')
+    checkUsagePace: () => unwrap('usage-pace:check'),
+    getVideoEditStatus: () => unwrap('video-edit:status')
   }
 
   return api

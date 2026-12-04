@@ -2806,6 +2806,8 @@ interface AccountAPI {
   getUsagePace(): Promise<UsagePaceData>
   /** Take a fresh weekly usage reading, log it, and return the refreshed pace data. */
   checkUsagePace(): Promise<UsagePaceData>
+  /** The current vedit video edit, or null when none is running or just finished. */
+  getVideoEditStatus(): Promise<VideoEditStatus | null>
   /**
    * Every account's limits, across vendors (ADR-071 §6).
    *
@@ -4343,6 +4345,20 @@ export interface UsagePaceRow {
 export interface UsagePaceData {
   /** Rows of the week in progress, oldest first. */
   weekRows: UsagePaceRow[]
+}
+
+/** A video edit run through vedit (core/services/video-edit-watch.ts). */
+export interface VideoEditStatus {
+  /** What the edit is doing, e.g. "Trimming intro". */
+  label: string
+  phase: 'running' | 'done' | 'failed'
+  /** 0-100, held at 99 until the edit has finished. */
+  percent: number
+  /** From ffmpeg's speed; null until it reports one. */
+  secondsLeft: number | null
+  /** Epoch ms. */
+  startedAt: number
+  finishedAt?: number
 }
 
 export interface AccountUsage {

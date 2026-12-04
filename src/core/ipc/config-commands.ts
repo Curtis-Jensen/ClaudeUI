@@ -131,6 +131,7 @@ import { listAgentTypesChecked } from '../services/agent-type-catalog'
 import { ENGINE_META } from '../../shared/engine-meta'
 import { refreshPrices } from '../services/opencode-pricing'
 import { readUsagePace, recordUsagePace } from '../services/usage-pace'
+import { getVideoEditStatus } from '../services/video-edit-watch'
 import { usageFetcher } from '../services/usage-fetcher'
 import { socks5Connect } from '../services/socks-bridge'
 import { assertSafeIdSegment } from '../services/path-containment'
@@ -994,6 +995,13 @@ export function configCommands(
       capability: 'config',
       kind: 'command',
       handler: safeHandler(async () => recordUsagePace(await usageFetcher.fetch()))
+    },
+    // The video edit progress bar (sidebar card).
+    {
+      channel: 'video-edit:status',
+      capability: 'config',
+      kind: 'query',
+      handler: safeHandler(async () => getVideoEditStatus())
     }
   ]
 }

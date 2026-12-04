@@ -333,6 +333,7 @@ function buildTestApi(bridge: TestIpcBridge): ClaudeAPI {
     refreshPrices: async () => ({ count: 0, refreshedAt: Date.now() }),
     getUsagePace: async () => ({ weekRows: [] }),
     checkUsagePace: async () => ({ weekRows: [] }),
+    getVideoEditStatus: async () => null,
     fetchAccountLimits: (refresh) => ipcRenderer.invoke('usage:limits', refresh ?? false),
     fetchUsageWindows: (query) => ipcRenderer.invoke('usage:windows', query ?? {}),
     fetchUsageDashboard: (range, scope) => ipcRenderer.invoke('usage:dashboard', { range, scope }),

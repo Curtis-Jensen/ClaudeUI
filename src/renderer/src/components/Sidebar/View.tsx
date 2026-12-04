@@ -26,6 +26,7 @@ import { isInsideOrEqual } from '../../../../shared/profile'
 import { SessionItem } from './SessionItem'
 import { PinnedSessionList } from './PinnedSessionList'
 import { SettingsPanel } from './SettingsPanel'
+import { VideoEditCard } from './VideoEditCard'
 import { DeleteConfirmModal } from './DeleteConfirmModal'
 
 import { ModeToggle } from './ModeToggle'
@@ -693,6 +694,9 @@ export function SidebarView(props: SidebarViewProps): React.JSX.Element {
           </div>
         )}
       </div>
+
+      {/* Video edit progress bar (desktop only: it reads this machine's vedit files) */}
+      {window.api.platform !== 'web' && <VideoEditCard />}
 
       {/* Settings panel + Footer */}
       <SettingsPanel />

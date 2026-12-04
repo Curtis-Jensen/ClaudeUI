@@ -6,7 +6,8 @@ import type {
   LoadSessionHistoryOptions,
   PermissionSuggestion,
   ProxySettings,
-  UsagePaceData
+  UsagePaceData,
+  VideoEditStatus
 } from '../shared/types'
 import { buildMockupUrl } from '../shared/mockup-url'
 import { verifierHooksEnabled } from '../shared/verifier-hooks'
@@ -802,6 +803,7 @@ const api: ClaudeAPI = {
   refreshPrices: () => unwrap<{ count: number; refreshedAt: number }>('usage:refresh-prices'),
   getUsagePace: () => unwrap<UsagePaceData>('usage-pace:get'),
   checkUsagePace: () => unwrap<UsagePaceData>('usage-pace:check'),
+  getVideoEditStatus: () => unwrap<VideoEditStatus | null>('video-edit:status'),
 
   // Mockup preview
   readMockupHtml: (cwd: string, directory: string) => unwrap('mockup:read-html', cwd, directory),

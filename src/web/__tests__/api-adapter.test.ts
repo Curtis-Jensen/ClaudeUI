@@ -808,6 +808,7 @@ const WIRED: ReadonlyArray<{ method: string; channel: string; args: readonly unk
   { method: 'refreshPrices', channel: 'usage:refresh-prices', args: [] },
   { method: 'getUsagePace', channel: 'usage-pace:get', args: [] },
   { method: 'checkUsagePace', channel: 'usage-pace:check', args: [] },
+  { method: 'getVideoEditStatus', channel: 'video-edit:status', args: [] },
 
   // The OpenRouter tab: safeHandler-wrapped `config` queries, so `unwrap`.
   { method: 'openrouterStatus', channel: 'openrouter:status', args: [] },
