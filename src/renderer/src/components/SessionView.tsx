@@ -226,6 +226,24 @@ export function SessionView(): React.JSX.Element {
     })
   }, [])
 
+  // Opening a file or artifact (Files panel) or a mockup hides the thread
+  // sidebar to give the viewer room; closing it brings the sidebar back, but
+  // only if this is what hid it. Not persisted, so the saved choice stands.
+  const viewerOpen = rightPanel === 'files' || rightPanel === 'mockup'
+  const [autoCollapsed, setAutoCollapsed] = useState(false)
+  useEffect(() => {
+    if (isMobile) return
+    if (viewerOpen && !sidebarCollapsed) {
+      setSidebarCollapsed(true)
+      setAutoCollapsed(true)
+    } else if (!viewerOpen && autoCollapsed) {
+      setSidebarCollapsed(false)
+      setAutoCollapsed(false)
+    }
+    // Only the viewer opening or closing should trigger this, not sidebar toggles.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewerOpen, isMobile])
+
   // Apply the saved theme on mount, and again when the Mac's light/dark changes under "System"
   useEffect(() => {
     applyTheme(useSessionStore.getState().settings.theme)
@@ -409,7 +427,7 @@ export function SessionView(): React.JSX.Element {
             {!isMobile && rightPanel === 'files' && (
               <>
                 <ResizeHandle onPointerDown={filesPanel.onPointerDown(-1)} />
-                <FilesPanel style={{ width: filesPanel.width }} />
+                <FilesPanel style={{ width: filesPanel.width, maxWidth: '85%' }} />
               </>
             )}
             {!isMobile && rightPanel === 'mockup' && (
