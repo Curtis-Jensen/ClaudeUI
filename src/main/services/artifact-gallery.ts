@@ -11,6 +11,9 @@
  * kept as JPEGs in `~/.claude/ui/artifact-thumbs/`, retaken when the file changes.
  * A file that is gone (a wiped scratchpad) keeps its last screenshot; with none kept,
  * the page is rebuilt from the chat's own Write and Edit calls and that is screenshotted.
+ *
+ * Artifacts made on the web or phone come from a one-time import of claude.ai's
+ * list into `~/.claude/ui/artifact-library/` (see readLibrary).
  */
 
 import { BrowserWindow } from 'electron'
@@ -178,18 +181,25 @@ function titleFrom(html: string, path: string): string {
 }
 
 const GAME_WORDS =
-  /\b(game ?over|score|lives|enemy|enemies|player|boss|wave|spawn|health|hp|you win|you lose|play again|new game|level up)\b/gi
+  /\b(game ?over|score|lives|enemy|enemies|player|boss|wave|spawn|health|hp|you win|you lose|play again|new game|level up|level \d|turn|win|lose)\b/gi
+const GAME_TITLE = /\b(game|arena|brawl|rpg|survival)\b/i
+const TOOL_TITLE = /\b(fitter|wiring|map|atlas|dashboard|tracker|review|outage|lineup|prompt)\b/i
 
 /**
- * A guess at whether a page is a game: it runs a draw loop or reads the keyboard, and talks like one
- * (at least three different words such as score, lives, enemy, boss, game over).
+ * A guess at whether a page is a game, tuned on Curtis's 131 artifacts. A game
+ * draws on a canvas every frame and either reads the keyboard and says at least
+ * one game word (score, lives, enemy, turn...) or says three of them; a page that
+ * talks like a game in eight different ways (a chess or board game) counts too.
  * The card's own toggle fixes a wrong guess.
  */
 export function looksLikeGame(html: string, title: string): boolean {
-  if (/\b(game|arena|brawl|rpg|survival)\b/i.test(title)) return true
-  if (!/requestAnimationFrame|keydown/.test(html)) return false
-  const words = new Set((html.match(GAME_WORDS) ?? []).map((w) => w.toLowerCase()))
-  return words.size >= 3
+  if (GAME_TITLE.test(title)) return true
+  if (TOOL_TITLE.test(title)) return false
+  const words = new Set((html.match(GAME_WORDS) ?? []).map((w) => w.toLowerCase())).size
+  if (words >= 8) return true
+  const isDrawLoop = /<canvas/i.test(html) && html.includes('requestAnimationFrame')
+  if (!isDrawLoop) return false
+  return html.includes('keydown') ? words >= 1 : words >= 3
 }
 
 export async function listArtifacts(): Promise<ArtifactGalleryItem[]> {
@@ -211,19 +221,86 @@ export async function listArtifacts(): Promise<ArtifactGalleryItem[]> {
     }
   }
 
+  const library = await readLibrary()
+  const libraryTitles = new Map<string, string>()
+  for (const entry of library) {
+    // A chat may have linked it by its long id; that card becomes this one.
+    const alias = entry.codeUrl ? byUrl.get(entry.codeUrl) : undefined
+    if (alias && entry.codeUrl) {
+      byUrl.delete(entry.codeUrl)
+      if (!byUrl.has(entry.url)) byUrl.set(entry.url, { ...alias, url: entry.url })
+    }
+    const local = byUrl.get(entry.url)
+    libraryTitles.set(entry.url, entry.title)
+    const isLocalGone = local && !(await isFile(local.path))
+    // A chat's own copy keeps its chat and project; a gone one borrows the saved page.
+    if (!local || isLocalGone) {
+      byUrl.set(entry.url, {
+        path: entry.path,
+        url: entry.url,
+        sessionId: local?.sessionId ?? '',
+        cwd: local?.cwd ?? '',
+        publishedAt: local?.publishedAt ?? entry.updatedAt,
+        transcript: ''
+      })
+    }
+  }
+
   known = new Map([...byUrl.values()].map((p) => [p.path, p]))
   const items = await Promise.all(
     [...byUrl.values()].map(async (found): Promise<ArtifactGalleryItem> => {
       const { transcript: _, ...p } = found
-      const exists = await stat(p.path)
-        .then((s) => s.isFile())
-        .catch(() => false)
+      const exists = await isFile(p.path)
       const html = await pageText(found, exists)
-      const title = titleFrom(html, p.path)
+      const title = libraryTitles.get(p.url) ?? titleFrom(html, p.path)
       return { ...p, title, exists, isGame: looksLikeGame(html, title) }
     })
   )
   return items.sort((a, b) => b.publishedAt - a.publishedAt)
+}
+
+const isFile = (path: string): Promise<boolean> =>
+  stat(path)
+    .then((s) => s.isFile())
+    .catch(() => false)
+
+interface LibraryEntry {
+  url: string
+  /** The same artifact's claude.ai/code/artifact/<uuid> link, when known. */
+  codeUrl?: string
+  title: string
+  path: string
+  updatedAt: number
+}
+
+/**
+ * Artifacts imported from claude.ai (`~/.claude/ui/artifact-library/`): an
+ * `index.json` listing `{ id, uuid?, title, updated }`, and each page saved as
+ * `<id>/index.html`. It covers artifacts made on the web or phone, which no
+ * transcript on this machine mentions. Entries whose page is missing are left out.
+ */
+async function readLibrary(): Promise<LibraryEntry[]> {
+  const dir = join(homedir(), '.claude', 'ui', 'artifact-library')
+  let index: { artifacts?: { id?: string; uuid?: string; title?: string; updated?: string }[] }
+  try {
+    index = JSON.parse(await readFile(join(dir, 'index.json'), 'utf8'))
+  } catch {
+    return []
+  }
+  const entries: LibraryEntry[] = []
+  for (const a of index.artifacts ?? []) {
+    if (!a.id || !/^[A-Za-z0-9_-]+$/.test(a.id)) continue
+    const path = join(dir, a.id, 'index.html')
+    if (!(await isFile(path))) continue
+    entries.push({
+      url: `https://claude.ai/artifact/${a.id}`,
+      codeUrl: a.uuid ? `https://claude.ai/code/artifact/${a.uuid}` : undefined,
+      title: a.title ?? a.id,
+      path,
+      updatedAt: Date.parse(a.updated ?? '') || 0
+    })
+  }
+  return entries
 }
 
 /** How often the background pass looks for new artifacts to screenshot. */

@@ -7,7 +7,7 @@ import { looksLikeGame, parsePublishedLines, rebuildFromLines } from '../artifac
 describe('looksLikeGame', () => {
   it('spots a game by its loop and its words', () => {
     const html =
-      '<canvas></canvas><script>requestAnimationFrame(tick); score += 1; if (hp<=0) show("Game over")'
+      '<canvas></canvas><script>requestAnimationFrame(tick); addEventListener("keydown", f); score += 1'
     expect(looksLikeGame(html, 'Abduction Night')).toBe(true)
   })
 
