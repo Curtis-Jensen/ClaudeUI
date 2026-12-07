@@ -26,10 +26,11 @@ import { isInsideOrEqual } from '../../../../shared/profile'
 import { SessionItem } from './SessionItem'
 import { PinnedSessionList } from './PinnedSessionList'
 import { SettingsPanel } from './SettingsPanel'
+import { DevServerCard } from './DevServerCard'
 import { VideoEditCard } from './VideoEditCard'
 import { DeleteConfirmModal } from './DeleteConfirmModal'
-
 import { ModeToggle } from './ModeToggle'
+
 export type DeleteTarget =
   | {
       kind: 'session'
@@ -140,7 +141,6 @@ export function SidebarView(props: SidebarViewProps): React.JSX.Element {
     activeSessionId,
     activeView,
     pluginViews,
-    automationBadge,
     pinnedSessionIds,
     pinnedSessions,
     watchingSessions,
@@ -172,8 +172,6 @@ export function SidebarView(props: SidebarViewProps): React.JSX.Element {
     onNewSession,
     appMode,
     onSetAppMode,
-    profileLabel,
-    onSwitchProfile,
     onNewSessionDblClick,
     onSetActiveView,
     onToggleRevealHidden,
@@ -270,52 +268,6 @@ export function SidebarView(props: SidebarViewProps): React.JSX.Element {
             >
               <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7" />
               <path d="M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4z" />
-            </svg>
-          }
-        />
-        {onSwitchProfile && (
-          <NavItem
-            label={`Profile: ${profileLabel ?? ''} (switch)`}
-            onClick={onSwitchProfile}
-            icon={
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <circle cx="12" cy="8" r="4" />
-                <path d="M4 21v-1a6 6 0 016-6h4a6 6 0 016 6v1" />
-              </svg>
-            }
-          />
-        )}
-        <NavItem
-          label="Scheduled"
-          active={activeView.type === 'automations'}
-          onClick={() => {
-            onSetActiveView(
-              activeView.type === 'automations' ? { type: 'chat' } : { type: 'automations' }
-            )
-          }}
-          badge={automationBadge}
-          icon={
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <circle cx="12" cy="12" r="10" />
-              <polyline points="12 6 12 12 16 14" />
             </svg>
           }
         />
@@ -440,6 +392,22 @@ export function SidebarView(props: SidebarViewProps): React.JSX.Element {
               {
                 <div className="flex items-center gap-2">
                   {appMode && <NewFolderButton mode={appMode} />}
+                  {hasHiddenProjects && (
+                    <button
+                      type="button"
+                      data-testid="Sidebar.showHiddenToggle"
+                      aria-pressed={showHiddenProjects}
+                      onClick={onToggleShowHiddenProjects}
+                      className="text-[10px] text-text-muted hover:text-text-primary transition-colors cursor-default"
+                      title={
+                        showHiddenProjects
+                          ? 'Put the hidden projects and chats away again'
+                          : 'Show every hidden project and chat'
+                      }
+                    >
+                      {showHiddenProjects ? 'Unshow hidden' : 'Hidden'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     data-testid="Sidebar.selectToggle"
@@ -624,7 +592,9 @@ export function SidebarView(props: SidebarViewProps): React.JSX.Element {
                       }
                       onDelete={group.projectKey ? () => onDeleteProject(group) : undefined}
                       hiddenSessionIds={hiddenSessionSet}
-                      showHidden={revealedHidden.has(group.projectKey || group.cwd)}
+                      showHidden={
+                        showHiddenProjects || revealedHidden.has(group.projectKey || group.cwd)
+                      }
                       hasHiddenChats={group.sessions.some((s) => hiddenSessionSet.has(s.sessionId))}
                       onToggleShowHidden={() => onToggleRevealHidden(group.projectKey || group.cwd)}
                       selecting={selecting}
@@ -694,6 +664,9 @@ export function SidebarView(props: SidebarViewProps): React.JSX.Element {
           </div>
         )}
       </div>
+
+      {/* Local dev server readiness bar (desktop only: it watches this machine's localhost) */}
+      {window.api.platform !== 'web' && <DevServerCard />}
 
       {/* Video edit progress bar (desktop only: it reads this machine's vedit files) */}
       {window.api.platform !== 'web' && <VideoEditCard />}
