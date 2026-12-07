@@ -4364,6 +4364,8 @@ export interface ArtifactGalleryItem {
   publishedAt: number
   /** False once the local file is gone (a wiped scratchpad). */
   exists: boolean
+  /** A guess from the page's code and words; games get their own section. */
+  isGame: boolean
 }
 
 /** A video edit run through vedit (core/services/video-edit-watch.ts). */

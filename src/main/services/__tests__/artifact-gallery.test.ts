@@ -2,7 +2,20 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('electron', () => ({ BrowserWindow: class {} }))
 
-import { parsePublishedLines, rebuildFromLines } from '../artifact-gallery'
+import { looksLikeGame, parsePublishedLines, rebuildFromLines } from '../artifact-gallery'
+
+describe('looksLikeGame', () => {
+  it('spots a game by its loop and its words', () => {
+    const html =
+      '<canvas></canvas><script>requestAnimationFrame(tick); score += 1; if (hp<=0) show("Game over")'
+    expect(looksLikeGame(html, 'Abduction Night')).toBe(true)
+  })
+
+  it('leaves a report with a chart alone', () => {
+    const html = '<canvas id="chart"></canvas><h2>Why daily task reminders stopped</h2>'
+    expect(looksLikeGame(html, 'Task Reminder Outage')).toBe(false)
+  })
+})
 
 const line = (entry: object): string => JSON.stringify(entry)
 

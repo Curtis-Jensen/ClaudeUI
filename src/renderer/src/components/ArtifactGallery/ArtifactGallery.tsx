@@ -26,6 +26,18 @@ function timeAgo(ms: number): string {
   return new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
+/** Cards the user moved between Pages and Games, by claude.ai link; this client only. */
+type Moved = Record<string, 'game' | 'page'>
+const MOVED_KEY = 'claudeui:artifact-gallery:moved'
+
+function readMoved(): Moved {
+  try {
+    return JSON.parse(localStorage.getItem(MOVED_KEY) ?? '{}') as Moved
+  } catch {
+    return {}
+  }
+}
+
 /** The project folder's own name, e.g. "claudeui-trial". */
 const projectName = (cwd: string): string => cwd.split('/').filter(Boolean).pop() ?? ''
 
@@ -37,6 +49,18 @@ const projectName = (cwd: string): string => cwd.split('/').filter(Boolean).pop(
 export function ArtifactGallery({ onClose }: Props): React.JSX.Element {
   const [load, setLoad] = useState<Load>({ status: 'loading' })
   const [viewing, setViewing] = useState<string | null>(null)
+  const [moved, setMoved] = useState<Moved>(readMoved)
+  const isGame = (item: ArtifactGalleryItem): boolean =>
+    moved[item.url] ? moved[item.url] === 'game' : item.isGame
+  const toggleSection = (item: ArtifactGalleryItem): void => {
+    const next: Moved = { ...moved, [item.url]: isGame(item) ? 'page' : 'game' }
+    setMoved(next)
+    try {
+      localStorage.setItem(MOVED_KEY, JSON.stringify(next))
+    } catch {
+      // Not saved; the move still holds until the page closes.
+    }
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -107,18 +131,32 @@ export function ArtifactGallery({ onClose }: Props): React.JSX.Element {
         {load.status === 'ready' && load.items.length === 0 && (
           <div className="text-[13px] text-text-muted">No artifacts published yet.</div>
         )}
-        {load.status === 'ready' && (
-          <div className="grid gap-5 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]">
-            {load.items.map((item) => (
-              <ArtifactCard
-                key={item.url}
-                item={item}
-                onOpen={() => setViewing(item.path)}
-                onOpenChat={() => openChat(item.sessionId)}
-              />
+        {load.status === 'ready' &&
+          [
+            { label: 'Pages and tools', items: load.items.filter((i) => !isGame(i)) },
+            { label: 'Games', items: load.items.filter((i) => isGame(i)) }
+          ]
+            .filter((section) => section.items.length > 0)
+            .map((section) => (
+              <section key={section.label} className="mb-10">
+                <h2 className="mb-4 text-[13px] font-medium uppercase tracking-wide text-text-muted">
+                  {section.label}{' '}
+                  <span className="font-mono normal-case">{section.items.length}</span>
+                </h2>
+                <div className="grid gap-5 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]">
+                  {section.items.map((item) => (
+                    <ArtifactCard
+                      key={item.url}
+                      item={item}
+                      onOpen={() => setViewing(item.path)}
+                      onOpenChat={() => openChat(item.sessionId)}
+                      moveLabel={isGame(item) ? 'To Pages' : 'To Games'}
+                      onMove={() => toggleSection(item)}
+                    />
+                  ))}
+                </div>
+              </section>
             ))}
-          </div>
-        )}
       </div>
     </div>
   )
@@ -129,11 +167,15 @@ type Thumb = { status: 'loading' } | { status: 'ready'; src: string } | { status
 function ArtifactCard({
   item,
   onOpen,
-  onOpenChat
+  onOpenChat,
+  moveLabel,
+  onMove
 }: {
   item: ArtifactGalleryItem
   onOpen: () => void
   onOpenChat: () => void
+  moveLabel: string
+  onMove: () => void
 }): React.JSX.Element {
   const [thumb, setThumb] = useState<Thumb>({ status: 'loading' })
 
@@ -205,6 +247,14 @@ function ArtifactCard({
           <a className={BTN} href={item.url} target="_blank" rel="noopener noreferrer">
             claude.ai
           </a>
+          <button
+            data-testid="ArtifactGallery.move"
+            className={`${BTN} ml-auto`}
+            onClick={onMove}
+            title="Move this card to the other section"
+          >
+            {moveLabel}
+          </button>
         </div>
       </div>
     </div>

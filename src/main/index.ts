@@ -87,7 +87,11 @@ import {
 } from '../core/shell-security'
 import { readImagePreview } from '../core/sent-file-security'
 import { registerViewFile } from './services/file-view'
-import { getArtifactThumbnail, listArtifacts } from './services/artifact-gallery'
+import {
+  getArtifactThumbnail,
+  listArtifacts,
+  startArtifactThumbnailWarmer
+} from './services/artifact-gallery'
 import { findMemoryIndex, findSkillFile } from './services/skill-path'
 import { homedir, tmpdir } from 'node:os'
 import { setHostAppVersion, setHostPaths } from '../core/host'
@@ -604,6 +608,7 @@ function createWindow(): void {
   // The Artifacts page. Desktop-only: it reads this machine's transcripts and files.
   ipcMain.handle('artifact:list', () => listArtifacts())
   ipcMain.handle('artifact:thumbnail', (_e, filePath: string) => getArtifactThumbnail(filePath))
+  startArtifactThumbnailWarmer()
   ipcMain.handle('skill:find-file', (_e, name: string, cwd?: string) => {
     const file = findSkillFile(name, {
       cwd,

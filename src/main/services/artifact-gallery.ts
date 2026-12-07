@@ -155,26 +155,41 @@ async function scanTranscript(file: string): Promise<Found[]> {
   return found
 }
 
-/** Titles of gone files, read from their rebuilt text once per publish. */
-const rebuiltTitles = new Map<string, string>()
+/** Gone files' text, rebuilt from their chat once per publish. */
+const rebuiltText = new Map<string, string>()
+
+/** The page's source: the file itself, or for a gone file the chat's last version of it. */
+async function pageText(item: Found, exists: boolean): Promise<string> {
+  if (exists) return readFile(item.path, 'utf8').catch(() => '')
+  const key = `${item.url} ${item.publishedAt}`
+  if (!rebuiltText.has(key)) {
+    const lines = await readMatchingLines(item.transcript, item.path).catch(() => [])
+    rebuiltText.set(key, rebuildFromLines(lines, item.path) ?? '')
+  }
+  return rebuiltText.get(key) ?? ''
+}
 
 /** The page's <title>, else the file name (or its folder's, for an index.html). */
-async function titleFor(item: Found, exists: boolean): Promise<string> {
-  const { path } = item
-  let html: string
-  if (exists) html = await readFile(path, 'utf8').catch(() => '')
-  else {
-    const key = `${item.url} ${item.publishedAt}`
-    if (!rebuiltTitles.has(key)) {
-      const lines = await readMatchingLines(item.transcript, path).catch(() => [])
-      rebuiltTitles.set(key, rebuildFromLines(lines, path) ?? '')
-    }
-    html = rebuiltTitles.get(key) ?? ''
-  }
+function titleFrom(html: string, path: string): string {
   const title = html.match(TITLE_TAG)?.[1]?.trim()
   if (title) return title
   const name = basename(path).replace(/\.[^.]+$/, '')
   return name === 'index' ? basename(dirname(path)) : name
+}
+
+const GAME_WORDS =
+  /\b(game ?over|score|lives|enemy|enemies|player|boss|wave|spawn|health|hp|you win|you lose|play again|new game|level up)\b/gi
+
+/**
+ * A guess at whether a page is a game: it runs a draw loop or reads the keyboard, and talks like one
+ * (at least three different words such as score, lives, enemy, boss, game over).
+ * The card's own toggle fixes a wrong guess.
+ */
+export function looksLikeGame(html: string, title: string): boolean {
+  if (/\b(game|arena|brawl|rpg|survival)\b/i.test(title)) return true
+  if (!/requestAnimationFrame|keydown/.test(html)) return false
+  const words = new Set((html.match(GAME_WORDS) ?? []).map((w) => w.toLowerCase()))
+  return words.size >= 3
 }
 
 export async function listArtifacts(): Promise<ArtifactGalleryItem[]> {
@@ -203,10 +218,35 @@ export async function listArtifacts(): Promise<ArtifactGalleryItem[]> {
       const exists = await stat(p.path)
         .then((s) => s.isFile())
         .catch(() => false)
-      return { ...p, title: await titleFor(found, exists), exists }
+      const html = await pageText(found, exists)
+      const title = titleFrom(html, p.path)
+      return { ...p, title, exists, isGame: looksLikeGame(html, title) }
     })
   )
   return items.sort((a, b) => b.publishedAt - a.publishedAt)
+}
+
+/** How often the background pass looks for new artifacts to screenshot. */
+const WARM_EVERY_MS = 15 * 60_000
+let isWarmerStarted = false
+
+/**
+ * Screenshots every artifact in the background, so the page opens with its
+ * pictures ready: once shortly after launch, then every 15 minutes. Already
+ * screenshotted ones cost a stat each.
+ */
+export function startArtifactThumbnailWarmer(firstDelayMs = 60_000): void {
+  // The window's handlers are registered again when macOS reopens it.
+  if (isWarmerStarted) return
+  isWarmerStarted = true
+  const pass = async (): Promise<void> => {
+    const items = await listArtifacts().catch(() => [] as ArtifactGalleryItem[])
+    for (const item of items) await getArtifactThumbnail(item.path).catch(() => undefined)
+  }
+  setTimeout(() => {
+    void pass()
+    setInterval(() => void pass(), WARM_EVERY_MS)
+  }, firstDelayMs)
 }
 
 const thumbPath = (path: string): string =>
