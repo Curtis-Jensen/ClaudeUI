@@ -1,10 +1,12 @@
 import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react'
+import { createPortal } from 'react-dom'
 import { useSessionStore } from '../../stores/session-store'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { SettingsDialog, SettingsToggle } from '../SettingsDialog'
 import { settingsTargetFromEvent, type SettingsTarget } from '../SettingsDialog/settings-target'
 import { UsageRing } from './UsagePanel'
 import { HarnessUpdateButton, useHarnessUpdateIndicator } from './HarnessUpdateButton'
+import { ArtifactGallery } from '../ArtifactGallery/ArtifactGallery'
 
 // Lazy: the modal tree + qrcode must not ride the eager App chunk — the mount
 // below is desktop-only, so on the web client THIS modal is unreachable. Its
@@ -44,6 +46,7 @@ export function SettingsPanel(): React.JSX.Element {
   // undefined = no target; the dialog opens on its last page for this app run.
   const [settingsTarget, setSettingsTarget] = useState<SettingsTarget | undefined>(undefined)
   const [remoteModalOpen, setRemoteModalOpen] = useState(false)
+  const [galleryOpen, setGalleryOpen] = useState(false)
   const [remoteRunning, setRemoteRunning] = useState(false)
   const [remoteClients, setRemoteClients] = useState(0)
   const settings = useSessionStore((s) => s.settings)
@@ -293,6 +296,32 @@ export function SettingsPanel(): React.JSX.Element {
             </span>
           )}
         </button>
+        {/* The Artifacts page (desktop only: it reads this machine's transcripts). */}
+        {typeof window.api.listArtifacts === 'function' && (
+          <button
+            data-testid="SettingsPanel.artifacts"
+            onClick={() => setGalleryOpen(true)}
+            className="flex items-center justify-center w-6 h-6 rounded-md hover:bg-bg-hover transition-colors cursor-default"
+            title="Artifacts"
+          >
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="text-text-muted"
+            >
+              <rect x="3" y="3" width="7" height="7" rx="1.5" />
+              <rect x="14" y="3" width="7" height="7" rx="1.5" />
+              <rect x="3" y="14" width="7" height="7" rx="1.5" />
+              <rect x="14" y="14" width="7" height="7" rx="1.5" />
+            </svg>
+          </button>
+        )}
         {/* The indicator above carries `ml-auto` (or the harness update button
             does, while it shows), so the cog no longer needs the web-only variant
             it used to take when it was the first item after the usage ring. */}
@@ -321,6 +350,9 @@ export function SettingsPanel(): React.JSX.Element {
       {dialogOpen && (
         <SettingsDialog onClose={() => setDialogOpen(false)} initialTarget={settingsTarget} />
       )}
+      {/* Portaled: the page covers the whole window, not just the sidebar. */}
+      {galleryOpen &&
+        createPortal(<ArtifactGallery onClose={() => setGalleryOpen(false)} />, document.body)}
       {remoteModalOpen && (
         <Suspense fallback={null}>
           {window.api.platform === 'web' ? (

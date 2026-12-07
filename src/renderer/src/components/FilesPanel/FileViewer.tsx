@@ -6,6 +6,7 @@ interface Props {
   /** Absolute path, already resolved against the session cwd. */
   absPath: string
   onBack: () => void
+  backLabel?: string
 }
 
 const BTN =
@@ -20,7 +21,7 @@ type Load =
  * (file-view.ts); this just frames it. HTML runs under the mockup CSP, so an
  * artifact behaves here as it would as a mockup.
  */
-export function FileViewer({ absPath, onBack }: Props): React.JSX.Element {
+export function FileViewer({ absPath, onBack, backLabel = '← Files' }: Props): React.JSX.Element {
   const [load, setLoad] = useState<Load>({ status: 'loading' })
   // Bumping this remounts the iframe, which refetches the file (no-store).
   const [reloadKey, setReloadKey] = useState(0)
@@ -89,7 +90,7 @@ export function FileViewer({ absPath, onBack }: Props): React.JSX.Element {
         }`}
       >
         <button data-testid="FileViewer.back" className={BTN} onClick={onBack}>
-          ← Files
+          {backLabel}
         </button>
         <span className="flex-1 min-w-0 text-[12px] text-text-primary truncate" title={absPath}>
           {fileBasename(absPath)}

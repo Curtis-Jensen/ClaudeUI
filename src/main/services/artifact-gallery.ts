@@ -1,0 +1,283 @@
+/**
+ * The Artifacts page: every artifact published from any Claude chat on this
+ * machine, with a screenshot of each.
+ *
+ * The list comes from the Claude transcripts (`~/.claude/projects/<project>/<sid>.jsonl`):
+ * a successful Artifact publish leaves a tool result reading
+ * "Published <local file> at https://claude.ai/artifact/<id>". Each transcript is
+ * cached by size and mtime, so after the first scan only chats that changed are reread.
+ *
+ * Screenshots are taken by loading the local file in a hidden offscreen window and
+ * kept as JPEGs in `~/.claude/ui/artifact-thumbs/`, retaken when the file changes.
+ * A file that is gone (a wiped scratchpad) keeps its last screenshot; with none kept,
+ * the page is rebuilt from the chat's own Write and Edit calls and that is screenshotted.
+ */
+
+import { BrowserWindow } from 'electron'
+import { createHash } from 'crypto'
+import { createReadStream } from 'fs'
+import { mkdir, readFile, readdir, stat, writeFile } from 'fs/promises'
+import { homedir } from 'os'
+import { basename, dirname, extname, join } from 'path'
+import { createInterface } from 'readline'
+import type { ArtifactGalleryItem } from '../../shared/types'
+
+const PUBLISHED =
+  /^Published (\/[^\n]+?) at (https:\/\/claude\.ai\/(?:code\/)?artifact\/[A-Za-z0-9_-]+)/
+
+interface ToolResult {
+  type?: string
+  content?: string | { type?: string; text?: string }[]
+}
+const TITLE_TAG = /<title[^>]*>([^<]*)<\/title>/i
+
+/** How long a page gets to draw (scripts, fonts, canvas games) before its screenshot. */
+const SETTLE_MS = 1500
+const LOAD_TIMEOUT_MS = 10_000
+const THUMB_WIDTH = 640
+
+interface Published {
+  path: string
+  url: string
+  sessionId: string
+  cwd: string
+  publishedAt: number
+}
+
+interface Found extends Published {
+  /** The transcript that published it, to rebuild the page from if the file is gone. */
+  transcript: string
+}
+
+const projectsRoot = (): string => join(homedir(), '.claude', 'projects')
+const thumbsDir = (): string => join(homedir(), '.claude', 'ui', 'artifact-thumbs')
+
+/** Publishes found in one transcript's text, oldest first. */
+export function parsePublishedLines(lines: Iterable<string>): Published[] {
+  const found: Published[] = []
+  for (const line of lines) {
+    if (!line.includes('Published /')) continue
+    let entry: {
+      type?: string
+      timestamp?: string
+      sessionId?: string
+      cwd?: string
+      message?: { content?: unknown }
+    }
+    try {
+      entry = JSON.parse(line)
+    } catch {
+      continue
+    }
+    if (entry.type !== 'user' || !Array.isArray(entry.message?.content)) continue
+    for (const block of entry.message.content as ToolResult[]) {
+      if (block?.type !== 'tool_result') continue
+      const text =
+        typeof block.content === 'string'
+          ? block.content
+          : Array.isArray(block.content)
+            ? (block.content.find((c) => c?.type === 'text')?.text ?? '')
+            : ''
+      // A real publish result opens with these words; a file or chat that only
+      // mentions them (a test, a transcript read back) does not.
+      const m = text.startsWith('Published /') ? PUBLISHED.exec(text) : null
+      if (!m) continue
+      found.push({
+        path: m[1],
+        url: m[2],
+        sessionId: entry.sessionId ?? '',
+        cwd: entry.cwd ?? '',
+        publishedAt: Date.parse(entry.timestamp ?? '') || 0
+      })
+    }
+  }
+  return found
+}
+
+interface ToolUse {
+  type?: string
+  name?: string
+  input?: {
+    file_path?: string
+    content?: string
+    old_string?: string
+    new_string?: string
+    replace_all?: boolean
+  }
+}
+
+/**
+ * The file's text as the chat last left it: its latest Write with every later Edit
+ * applied, or null when the chat never wrote it whole.
+ */
+export function rebuildFromLines(lines: Iterable<string>, path: string): string | null {
+  let text: string | null = null
+  for (const line of lines) {
+    if (!line.includes('"tool_use"')) continue
+    let blocks: ToolUse[]
+    try {
+      const content = JSON.parse(line)?.message?.content
+      blocks = Array.isArray(content) ? content : []
+    } catch {
+      continue
+    }
+    for (const b of blocks) {
+      if (b.type !== 'tool_use' || b.input?.file_path !== path) continue
+      const { content, old_string: from, new_string: to = '', replace_all: all } = b.input
+      if (b.name === 'Write' && typeof content === 'string') text = content
+      else if (b.name === 'Edit' && text !== null && from) {
+        text = all ? text.split(from).join(to) : text.replace(from, () => to)
+      }
+    }
+  }
+  return text
+}
+
+async function readMatchingLines(file: string, needle: string): Promise<string[]> {
+  const lines: string[] = []
+  const rl = createInterface({ input: createReadStream(file, 'utf8'), crlfDelay: Infinity })
+  for await (const line of rl) if (line.includes(needle)) lines.push(line)
+  return lines
+}
+
+/** Only files a transcript says were published may be loaded for a screenshot. */
+let known = new Map<string, Found>()
+
+const transcriptCache = new Map<string, { size: number; mtimeMs: number; found: Found[] }>()
+
+async function scanTranscript(file: string): Promise<Found[]> {
+  const s = await stat(file)
+  const cached = transcriptCache.get(file)
+  if (cached && cached.size === s.size && cached.mtimeMs === s.mtimeMs) return cached.found
+  const lines = await readMatchingLines(file, 'Published /')
+  const found = parsePublishedLines(lines).map((p) => ({ ...p, transcript: file }))
+  transcriptCache.set(file, { size: s.size, mtimeMs: s.mtimeMs, found })
+  return found
+}
+
+/** Titles of gone files, read from their rebuilt text once per publish. */
+const rebuiltTitles = new Map<string, string>()
+
+/** The page's <title>, else the file name (or its folder's, for an index.html). */
+async function titleFor(item: Found, exists: boolean): Promise<string> {
+  const { path } = item
+  let html: string
+  if (exists) html = await readFile(path, 'utf8').catch(() => '')
+  else {
+    const key = `${item.url} ${item.publishedAt}`
+    if (!rebuiltTitles.has(key)) {
+      const lines = await readMatchingLines(item.transcript, path).catch(() => [])
+      rebuiltTitles.set(key, rebuildFromLines(lines, path) ?? '')
+    }
+    html = rebuiltTitles.get(key) ?? ''
+  }
+  const title = html.match(TITLE_TAG)?.[1]?.trim()
+  if (title) return title
+  const name = basename(path).replace(/\.[^.]+$/, '')
+  return name === 'index' ? basename(dirname(path)) : name
+}
+
+export async function listArtifacts(): Promise<ArtifactGalleryItem[]> {
+  const files: string[] = []
+  const projects = await readdir(projectsRoot()).catch(() => [] as string[])
+  for (const project of projects) {
+    const dir = join(projectsRoot(), project)
+    const names = await readdir(dir).catch(() => [] as string[])
+    for (const name of names) if (name.endsWith('.jsonl')) files.push(join(dir, name))
+  }
+
+  // One card per claude.ai link (republishing keeps it), dated by its latest publish.
+  const byUrl = new Map<string, Found>()
+  for (const file of files) {
+    const found = await scanTranscript(file).catch(() => [] as Found[])
+    for (const p of found) {
+      const prev = byUrl.get(p.url)
+      if (!prev || p.publishedAt >= prev.publishedAt) byUrl.set(p.url, p)
+    }
+  }
+
+  known = new Map([...byUrl.values()].map((p) => [p.path, p]))
+  const items = await Promise.all(
+    [...byUrl.values()].map(async (found): Promise<ArtifactGalleryItem> => {
+      const { transcript: _, ...p } = found
+      const exists = await stat(p.path)
+        .then((s) => s.isFile())
+        .catch(() => false)
+      return { ...p, title: await titleFor(found, exists), exists }
+    })
+  )
+  return items.sort((a, b) => b.publishedAt - a.publishedAt)
+}
+
+const thumbPath = (path: string): string =>
+  join(thumbsDir(), `${createHash('sha1').update(path).digest('hex')}.jpg`)
+
+const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+async function capture(path: string): Promise<Buffer> {
+  const win = new BrowserWindow({
+    show: false,
+    width: 1280,
+    height: 800,
+    webPreferences: {
+      offscreen: true,
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      partition: 'artifact-thumbs'
+    }
+  })
+  try {
+    // A screenshot must not play a game's music or open anything.
+    win.webContents.setAudioMuted(true)
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    win.webContents.on('will-navigate', (e) => e.preventDefault())
+    // A page whose scripts or fonts fail to load can still draw something worth showing.
+    await Promise.race([win.loadFile(path).catch(() => undefined), wait(LOAD_TIMEOUT_MS)])
+    await wait(SETTLE_MS)
+    const image = await win.webContents.capturePage()
+    return image.resize({ width: THUMB_WIDTH, quality: 'good' }).toJPEG(80)
+  } finally {
+    win.destroy()
+  }
+}
+
+// One screenshot at a time: each is a whole hidden browser page.
+let queue: Promise<unknown> = Promise.resolve()
+
+/** A data URL of the artifact's screenshot, taken now if the file is newer than the last one. */
+export async function getArtifactThumbnail(
+  path: string
+): Promise<{ src: string } | { error: string }> {
+  const item = known.get(path)
+  if (!item) return { error: 'Not a published artifact' }
+  const [source, thumb] = await Promise.all([
+    stat(path).catch(() => null),
+    stat(thumbPath(path)).catch(() => null)
+  ])
+  const isFresh = thumb && (!source || thumb.mtimeMs >= source.mtimeMs)
+  if (!isFresh) {
+    const job = queue.then(async () => {
+      let target = path
+      if (!source?.isFile()) {
+        const text = rebuildFromLines(await readMatchingLines(item.transcript, path), path)
+        if (text === null) throw new Error('The file is gone and the chat never wrote it whole')
+        // Same extension, so a .md still loads as text and an .html as a page.
+        target = thumbPath(path).replace(/\.jpg$/, extname(path) || '.html')
+        await mkdir(thumbsDir(), { recursive: true })
+        await writeFile(target, text)
+      }
+      const jpeg = await capture(target)
+      await mkdir(thumbsDir(), { recursive: true })
+      await writeFile(thumbPath(path), jpeg)
+    })
+    queue = job.catch(() => undefined)
+    try {
+      await job
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : String(e) }
+    }
+  }
+  const jpeg = await readFile(thumbPath(path))
+  return { src: `data:image/jpeg;base64,${jpeg.toString('base64')}` }
+}

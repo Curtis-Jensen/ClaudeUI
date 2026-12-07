@@ -2638,6 +2638,10 @@ interface FileAPI {
    * has no local filesystem, so callers must probe and hide the affordance.
    */
   getFileViewUrl?(filePath: string): Promise<{ url: string } | { error: string }>
+  /** Every artifact published from a Claude chat on this machine, newest first. Desktop-only. */
+  listArtifacts?(): Promise<ArtifactGalleryItem[]>
+  /** A data URL screenshot of a listed artifact, taken on first ask. Desktop-only. */
+  getArtifactThumbnail?(filePath: string): Promise<{ src: string } | { error: string }>
   /**
    * The file behind a skill the model loaded (its SKILL.md or command .md), for the face's
    * thought bubble. Desktop-only, like {@link getFileViewUrl}.
@@ -4345,6 +4349,21 @@ export interface UsagePaceRow {
 export interface UsagePaceData {
   /** Rows of the week in progress, oldest first. */
   weekRows: UsagePaceRow[]
+}
+
+/** One card on the Artifacts page (main/services/artifact-gallery.ts). */
+export interface ArtifactGalleryItem {
+  /** The local file that was published. */
+  path: string
+  url: string
+  title: string
+  /** The Claude chat that published it last. */
+  sessionId: string
+  cwd: string
+  /** Epoch ms of the latest publish. */
+  publishedAt: number
+  /** False once the local file is gone (a wiped scratchpad). */
+  exists: boolean
 }
 
 /** A video edit run through vedit (core/services/video-edit-watch.ts). */
