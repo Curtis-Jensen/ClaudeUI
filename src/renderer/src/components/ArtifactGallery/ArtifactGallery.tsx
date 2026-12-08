@@ -29,12 +29,23 @@ function timeAgo(ms: number): string {
 /** Cards the user moved between Pages and Games, by claude.ai link; this client only. */
 type Moved = Record<string, 'game' | 'page'>
 const MOVED_KEY = 'claudeui:artifact-gallery:moved'
+/** claude.ai links of cards the user hid from the page; this client only. */
+const HIDDEN_KEY = 'claudeui:artifact-gallery:hidden'
 
-function readMoved(): Moved {
+function readStored<T>(key: string, fallback: T): T {
   try {
-    return JSON.parse(localStorage.getItem(MOVED_KEY) ?? '{}') as Moved
+    const raw = localStorage.getItem(key)
+    return raw ? (JSON.parse(raw) as T) : fallback
   } catch {
-    return {}
+    return fallback
+  }
+}
+
+function store(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    // Not saved; the change still holds until the page closes.
   }
 }
 
@@ -49,18 +60,25 @@ const projectName = (cwd: string): string => cwd.split('/').filter(Boolean).pop(
 export function ArtifactGallery({ onClose }: Props): React.JSX.Element {
   const [load, setLoad] = useState<Load>({ status: 'loading' })
   const [viewing, setViewing] = useState<string | null>(null)
-  const [moved, setMoved] = useState<Moved>(readMoved)
+  const [moved, setMoved] = useState<Moved>(() => readStored(MOVED_KEY, {}))
+  const [hidden, setHidden] = useState<string[]>(() => readStored(HIDDEN_KEY, []))
+  const [showHidden, setShowHidden] = useState(false)
   const isGame = (item: ArtifactGalleryItem): boolean =>
     moved[item.url] ? moved[item.url] === 'game' : item.isGame
   const toggleSection = (item: ArtifactGalleryItem): void => {
     const next: Moved = { ...moved, [item.url]: isGame(item) ? 'page' : 'game' }
     setMoved(next)
-    try {
-      localStorage.setItem(MOVED_KEY, JSON.stringify(next))
-    } catch {
-      // Not saved; the move still holds until the page closes.
-    }
+    store(MOVED_KEY, next)
   }
+  // Hiding only takes the card off this page: the artifact and its saved copy stay.
+  const setHiddenTo = (item: ArtifactGalleryItem, isHidden: boolean): void => {
+    const next = isHidden ? [...hidden, item.url] : hidden.filter((url) => url !== item.url)
+    setHidden(next)
+    store(HIDDEN_KEY, next)
+  }
+  const shown = load.status === 'ready' ? load.items.filter((i) => !hidden.includes(i.url)) : []
+  const hiddenItems =
+    load.status === 'ready' ? load.items.filter((i) => hidden.includes(i.url)) : []
 
   useEffect(() => {
     let cancelled = false
@@ -104,7 +122,7 @@ export function ArtifactGallery({ onClose }: Props): React.JSX.Element {
         <span className="text-[14px] text-text-primary font-medium flex-1">
           Artifacts{' '}
           {load.status === 'ready' && (
-            <span className="font-mono text-text-muted text-[12px]">{load.items.length}</span>
+            <span className="font-mono text-text-muted text-[12px]">{shown.length}</span>
           )}
         </span>
         <button
@@ -133,8 +151,8 @@ export function ArtifactGallery({ onClose }: Props): React.JSX.Element {
         )}
         {load.status === 'ready' &&
           [
-            { label: 'Pages and tools', items: load.items.filter((i) => !isGame(i)) },
-            { label: 'Games', items: load.items.filter((i) => isGame(i)) }
+            { label: 'Pages and tools', items: shown.filter((i) => !isGame(i)) },
+            { label: 'Games', items: shown.filter((i) => isGame(i)) }
           ]
             .filter((section) => section.items.length > 0)
             .map((section) => (
@@ -152,11 +170,38 @@ export function ArtifactGallery({ onClose }: Props): React.JSX.Element {
                       onOpenChat={() => openChat(item.sessionId)}
                       moveLabel={isGame(item) ? 'To Pages' : 'To Games'}
                       onMove={() => toggleSection(item)}
+                      onHide={() => setHiddenTo(item, true)}
                     />
                   ))}
                 </div>
               </section>
             ))}
+        {hiddenItems.length > 0 && (
+          <section className="mb-10">
+            <button
+              data-testid="ArtifactGallery.toggleHidden"
+              onClick={() => setShowHidden((v) => !v)}
+              className="mb-4 text-[13px] font-medium uppercase tracking-wide text-text-muted hover:text-text-primary transition-colors cursor-pointer"
+            >
+              {showHidden ? '▾' : '▸'} Hidden{' '}
+              <span className="font-mono normal-case">{hiddenItems.length}</span>
+            </button>
+            {showHidden && (
+              <div className="grid gap-5 opacity-70 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]">
+                {hiddenItems.map((item) => (
+                  <ArtifactCard
+                    key={item.url}
+                    item={item}
+                    onOpen={() => setViewing(item.path)}
+                    onOpenChat={() => openChat(item.sessionId)}
+                    moveLabel="Restore"
+                    onMove={() => setHiddenTo(item, false)}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+        )}
       </div>
     </div>
   )
@@ -169,13 +214,16 @@ function ArtifactCard({
   onOpen,
   onOpenChat,
   moveLabel,
-  onMove
+  onMove,
+  onHide
 }: {
   item: ArtifactGalleryItem
   onOpen: () => void
   onOpenChat: () => void
   moveLabel: string
   onMove: () => void
+  /** Absent on cards that are already hidden. */
+  onHide?: () => void
 }): React.JSX.Element {
   const [thumb, setThumb] = useState<Thumb>({ status: 'loading' })
 
@@ -198,8 +246,29 @@ function ArtifactCard({
   return (
     <div
       data-testid="ArtifactGallery.card"
-      className="group rounded-xl border border-border bg-bg-secondary overflow-hidden flex flex-col hover:border-text-muted transition-colors"
+      className="group relative rounded-xl border border-border bg-bg-secondary overflow-hidden flex flex-col hover:border-text-muted transition-colors"
     >
+      {onHide && (
+        <button
+          data-testid="ArtifactGallery.hide"
+          onClick={onHide}
+          title="Hide from this page (stays on claude.ai)"
+          className="absolute top-2 right-2 z-10 w-7 h-7 flex items-center justify-center rounded-md bg-black/60 text-white opacity-0 group-hover:opacity-100 hover:bg-error transition cursor-pointer"
+        >
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6" />
+          </svg>
+        </button>
+      )}
       <button
         // The local file is gone, so the published copy on claude.ai is the one to open.
         onClick={item.exists ? onOpen : () => window.open(item.url, '_blank', 'noopener')}
