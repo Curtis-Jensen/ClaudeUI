@@ -3,41 +3,31 @@ import { createPortal } from 'react-dom'
 import type { Mood } from '../../../../shared/mood'
 import { caretPoint, gazeToward, NO_GAZE, type Gaze } from '../../lib/face-gaze'
 import {
-  BOARD_PX,
   clampThrow,
   HANG_MS,
-  hitHoop,
-  hoopFor,
   isHanging,
   isResting,
   keepInside,
   punch,
   PUNCH_GAP_MS,
-  RIM_TUBE_PX,
   stepBallWithImpact,
   type Ball
 } from '../../lib/face-throw'
-import { isHoopEnabled } from '../../lib/hoop-setting'
 import { isCludSpeaking, subscribeSpeaking } from '../../lib/speak/kokoro-speaker'
 import { playHappyNoise } from '../../lib/speak/pet-sound'
 import {
   playBounce,
   playGrabPop,
   playPunch,
-  playRimClank,
   playSettle,
-  playSwish,
   playThrowWhoosh
 } from '../../lib/speak/sfx'
-import { HoopToggle } from './HoopToggle'
 import { LookPicker } from './LookPicker'
 import { MoodFace } from './MoodFace'
 import { MoodPicker } from './MoodPicker'
 import { ScopeToggle } from './ScopeToggle'
 import { SfxToggle } from './SfxToggle'
-import { JingleButton } from './JingleButton'
 import { SpeakToggle } from './SpeakToggle'
-import { TypingToggle } from './TypingToggle'
 
 /** How long the settings menu stays up after the last pet or click. */
 export const MENU_HIDE_MS = 6_000
@@ -58,9 +48,6 @@ const HAND_RING_PX = 44
 const HANG_SPOT_PX = 80
 /** Only the last stretch of pointer movement says how fast the throw was. */
 const THROW_WINDOW_MS = 100
-/** The hoop's colors: an orange rim and a white net. */
-const RIM_COLOR = '#f97316'
-const NET_COLOR = 'rgba(255, 255, 255, 0.75)'
 
 type Sample = { x: number; y: number; t: number }
 type Press = {
@@ -85,8 +72,6 @@ type Phase = 'held' | 'free' | 'home'
  * Pressing and dragging picks it up instead: it turns into a basketball (the eyes stay, the
  * lines come on), follows the pointer, and when let go it flies off, bouncing around the window
  * until it lies still, then rolls back to its corner. It can be picked up again on the way.
- * With the hoop switched on (it starts off), a hoop hangs on the left wall while it is out: the
- * rim knocks it about, and a ball that drops through swishes, shakes the net and counts a basket.
  */
 export function FaceCorner({
   mood,
@@ -105,11 +90,6 @@ export function FaceCorner({
   const [previewMood, setPreviewMood] = useState<Mood | null>(null)
   useEffect(() => setPreviewMood(null), [mood])
   const [thrown, setThrown] = useState(false)
-  // Baskets scored since the face was last picked up from its corner.
-  const [baskets, setBaskets] = useState(0)
-  // Whether this outing has a hoop: read from the setting each time the face is picked up.
-  const [hoopUp, setHoopUp] = useState(false)
-  const hoopOn = useRef(false)
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pleasedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const overMenu = useRef(false)
@@ -298,18 +278,8 @@ export function FaceCorner({
       const dt = Math.min(0.033, (now - last) / 1000)
       last = now
       if (phase.current === 'free') {
-        const before = ball.current
-        const { ball: stepped, impact } = stepBallWithImpact(before, dt, bounds())
+        const { ball: stepped, impact } = stepBallWithImpact(ball.current, dt, bounds())
         ball.current = stepped
-        if (hoopOn.current) {
-          const hoopHit = hitHoop(before, stepped, hoopFor(bounds()), radius)
-          ball.current = hoopHit.ball
-          if (hoopHit.rimSpeed !== null) playRimClank(hoopHit.rimSpeed)
-          if (hoopHit.scored) {
-            playSwish()
-            setBaskets((count) => count + 1)
-          }
-        }
         if (hand.current && now - lastPunch.current > PUNCH_GAP_MS) {
           const hit = punch(ball.current, hand.current, radius)
           if (hit) {
@@ -444,9 +414,6 @@ export function FaceCorner({
       phase.current = 'held'
       restedAt.current = null
       playGrabPop()
-      setBaskets(0)
-      hoopOn.current = isHoopEnabled()
-      setHoopUp(hoopOn.current)
       setThrown(true)
       startLoop()
     }
@@ -504,7 +471,6 @@ export function FaceCorner({
         >
           <SpeakToggle />
           <ScopeToggle />
-          <TypingToggle />
           <LookPicker onOpenChange={setPickerOpen} />
           <MoodPicker
             mood={previewMood ?? mood}
@@ -512,8 +478,6 @@ export function FaceCorner({
             onOpenChange={setPickerOpen}
           />
           <SfxToggle />
-          <HoopToggle />
-          <JingleButton />
         </div>
       )}
       <button
@@ -642,7 +606,6 @@ export function FaceCorner({
           </div>,
           document.body
         )}
-      {thrown && hoopUp && <Hoop {...hoopFor(bounds())} baskets={baskets} />}
       {thrown &&
         handDown &&
         createPortal(
@@ -686,94 +649,5 @@ export function FaceCorner({
           document.body
         )}
     </div>
-  )
-}
-
-/** The hoop on the left wall, drawn where `hoopFor` put it, with the baskets scored so far. */
-function Hoop({
-  rimY,
-  backX,
-  frontX,
-  boardTop,
-  boardBottom,
-  baskets
-}: ReturnType<typeof hoopFor> & { baskets: number }): React.JSX.Element {
-  const width = frontX + RIM_TUBE_PX
-  const height = boardBottom - boardTop
-  const rim = rimY - boardTop
-  const netDepth = (frontX - backX) * 0.8
-  const netInset = (frontX - backX) * 0.2
-  const strands = 5
-  return createPortal(
-    <div
-      data-testid="FaceCorner.hoop"
-      style={{
-        position: 'fixed',
-        left: 0,
-        top: boardTop,
-        width,
-        height: rim + netDepth,
-        zIndex: 1000,
-        pointerEvents: 'none'
-      }}
-    >
-      <svg width={width} height={rim + netDepth} aria-hidden>
-        <rect x={0} y={0} width={BOARD_PX} height={height} rx={2} fill="rgba(255, 255, 255, 0.9)" />
-        {/* A basket shakes the net and dips the rim; the key replays it for each one. */}
-        <g
-          key={`net-${baskets}`}
-          className={baskets > 0 ? 'hoop-net-swish' : undefined}
-          stroke={NET_COLOR}
-          strokeWidth={1.5}
-          fill="none"
-        >
-          {Array.from({ length: strands + 1 }, (_, i) => {
-            const top = backX + ((frontX - backX) * i) / strands
-            const bottom = backX + netInset + ((frontX - backX - netInset * 2) * i) / strands
-            return <line key={i} x1={top} y1={rim} x2={bottom} y2={rim + netDepth} />
-          })}
-          {[0.33, 0.66, 1].map((at) => (
-            <line
-              key={at}
-              x1={backX + netInset * at}
-              y1={rim + netDepth * at}
-              x2={frontX - netInset * at}
-              y2={rim + netDepth * at}
-            />
-          ))}
-        </g>
-        <line
-          key={`rim-${baskets}`}
-          className={baskets > 0 ? 'hoop-rim-dip' : undefined}
-          x1={backX - 2}
-          y1={rim}
-          x2={frontX}
-          y2={rim}
-          stroke={RIM_COLOR}
-          strokeWidth={RIM_TUBE_PX * 2}
-          strokeLinecap="round"
-        />
-      </svg>
-      {baskets > 0 && (
-        <div
-          key={baskets}
-          data-testid="FaceCorner.baskets"
-          className="pet-bounce"
-          style={{
-            position: 'absolute',
-            left: BOARD_PX + 6,
-            top: 0,
-            whiteSpace: 'nowrap',
-            fontSize: 13,
-            fontWeight: 700,
-            color: 'rgba(255, 255, 255, 0.95)',
-            textShadow: '0 1px 4px rgba(0, 0, 0, 0.6)'
-          }}
-        >
-          Swish! {baskets}
-        </div>
-      )}
-    </div>,
-    document.body
   )
 }

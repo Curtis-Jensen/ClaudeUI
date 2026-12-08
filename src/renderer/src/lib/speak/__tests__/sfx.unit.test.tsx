@@ -9,7 +9,6 @@ const sfx = vi.hoisted(() => ({
 vi.mock('../sfx', async (original) => ({ ...(await original<object>()), ...sfx }))
 
 import {
-  claimFirstOpenOfDay,
   impactStrength,
   isSfxEnabled,
   QUIET_IMPACT_SPEED,
@@ -88,22 +87,5 @@ describe('waiting cue', () => {
 
   it('can always be stopped, even when it never started', () => {
     expect(() => stopWaitingCue()).not.toThrow()
-  })
-})
-
-describe('claimFirstOpenOfDay', () => {
-  afterEach(() => window.localStorage.clear())
-
-  it('is true once per calendar day and true again the next day', () => {
-    expect(claimFirstOpenOfDay(new Date(2026, 10, 1, 8))).toBe(true)
-    expect(claimFirstOpenOfDay(new Date(2026, 10, 1, 20))).toBe(false)
-    expect(claimFirstOpenOfDay(new Date(2026, 10, 2, 8))).toBe(true)
-  })
-
-  it('does not use up the day while sound effects are off', () => {
-    setSfxEnabled(false)
-    expect(claimFirstOpenOfDay(new Date(2026, 10, 1))).toBe(false)
-    setSfxEnabled(true)
-    expect(claimFirstOpenOfDay(new Date(2026, 10, 1))).toBe(true)
   })
 })

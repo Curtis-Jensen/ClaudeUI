@@ -1,9 +1,9 @@
 import { useEffect } from 'react'
-import { claimFirstOpenOfDay, playStartupJingle } from './sfx'
+import { playStartupJingle } from './sfx'
 
-/** Plays the startup jingle once, the first time the app opens each day. */
+/** Plays the startup jingle each time the app opens. */
 export function useStartupJingle(): void {
   useEffect(() => {
-    if (claimFirstOpenOfDay()) playStartupJingle()
+    playStartupJingle()
   }, [])
 }

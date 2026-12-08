@@ -151,26 +151,6 @@ export function playThrowWhoosh(speed: number): void {
   })
 }
 
-/** The ball hits the hoop's rim: a short metal clang, louder for a harder hit. */
-export function playRimClank(speed: number): void {
-  const c = engine()
-  if (!c || speed < QUIET_IMPACT_SPEED) return
-  const s = impactStrength(speed)
-  const j = pitchJitter()
-  tone(c, { type: 'triangle', from: 880 * j, to: 820 * j, length: 0.22, peak: 0.16 * s })
-  tone(c, { type: 'square', from: 1310 * j, to: 1240 * j, length: 0.12, peak: 0.04 * s })
-  hiss(c, { filter: 'highpass', from: 3000, to: 2000, length: 0.04, peak: 0.12 * s })
-}
-
-/** The ball drops through the hoop: the net's soft swish, then a little rising cheer. */
-export function playSwish(): void {
-  const c = engine()
-  if (!c) return
-  hiss(c, { filter: 'bandpass', from: 2400, to: 900, q: 0.7, length: 0.32, peak: 0.24 })
-  tone(c, { type: 'sine', from: 660, to: 990, at: 0.18, length: 0.12, peak: 0.12 })
-  tone(c, { type: 'sine', from: 880, to: 1320, at: 0.28, length: 0.16, peak: 0.12 })
-}
-
 /** Picking the face up: a small rising pop. */
 export function playGrabPop(): void {
   const c = engine()
@@ -225,34 +205,10 @@ export function playMenuOpen(): void {
   tone(c, { type: 'sine', from: 480, to: 640, length: 0.06, peak: 0.1 })
 }
 
-const JINGLE_DAY_KEY = 'claudeui.jingleDay'
-
-function localDay(now: Date): string {
-  const pad = (n: number): string => String(n).padStart(2, '0')
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
-}
-
-/**
- * True the first time it is asked on each calendar day, and records that the day has had its
- * jingle. False when sound effects are off (so the day is not used up on silence) or when the
- * browser cannot remember the day, so a broken store never makes the jingle play on every open.
- */
-export function claimFirstOpenOfDay(now: Date = new Date()): boolean {
-  if (!isSfxEnabled()) return false
-  try {
-    const today = localDay(now)
-    if (window.localStorage.getItem(JINGLE_DAY_KEY) === today) return false
-    window.localStorage.setItem(JINGLE_DAY_KEY, today)
-    return true
-  } catch {
-    return false
-  }
-}
-
 let jingle: HTMLAudioElement | null = null
 
 /**
- * The first-open-of-the-day jingle: a short recorded piece (made with ACE-Step, trimmed and
+ * The startup jingle: a short recorded piece (made with ACE-Step, trimmed and
  * faded), played from the start again if it is already playing. Silent when sound effects are off.
  */
 export function playStartupJingle(): void {

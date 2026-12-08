@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const sound = vi.hoisted(() => ({ playHappyNoise: vi.fn() }))
 vi.mock('../../../lib/speak/pet-sound', () => sound)
 vi.mock('../SpeakToggle', () => ({ SpeakToggle: () => <button data-testid="SpeakToggle" /> }))
-vi.mock('../TypingToggle', () => ({ TypingToggle: () => <button data-testid="TypingToggle" /> }))
 
 import { useSessionStore } from '../../../stores/session-store'
 import { DRAG_START_PX, FaceCorner, MENU_HIDE_MS, PET_MOOD_MS } from '../FaceCorner'
@@ -26,11 +25,17 @@ describe('FaceCorner', () => {
   it('hides the sound switches until the face is tapped', () => {
     render(<FaceCorner mood="calm" size={40} />)
     expect(screen.queryByTestId('SpeakToggle')).toBeNull()
-    expect(screen.queryByTestId('TypingToggle')).toBeNull()
 
     fireEvent.click(face())
     expect(screen.getByTestId('SpeakToggle')).toBeInTheDocument()
-    expect(screen.getByTestId('TypingToggle')).toBeInTheDocument()
+  })
+
+  it('has no hoop, typing or jingle buttons in the menu', () => {
+    render(<FaceCorner mood="calm" size={40} />)
+    fireEvent.click(face())
+    expect(screen.queryByTestId('HoopToggle')).toBeNull()
+    expect(screen.queryByTestId('TypingToggle')).toBeNull()
+    expect(screen.queryByTestId('JingleButton')).toBeNull()
   })
 
   it('a pet makes the happy noise and the face looks happy for a moment', () => {
@@ -190,38 +195,9 @@ describe('FaceCorner', () => {
       expect(screen.queryByTestId('FaceCorner.hand')).toBeNull()
     })
 
-    it('shows no hang spot or hoop while the face is home', () => {
+    it('shows no hang spot while the face is home', () => {
       render(<FaceCorner mood="calm" size={40} />)
       expect(screen.queryByTestId('FaceCorner.hangSpot')).toBeNull()
-      expect(screen.queryByTestId('FaceCorner.hoop')).toBeNull()
-    })
-
-    it('puts up no hoop unless it is switched on', () => {
-      render(<FaceCorner mood="calm" size={40} />)
-      press(100, 100)
-      move(100 + DRAG_START_PX + 20, 100)
-      expect(screen.queryByTestId('FaceCorner.hoop')).toBeNull()
-    })
-
-    it('puts up a hoop, with no baskets yet, while the face is a ball and the hoop is on', () => {
-      window.localStorage.setItem('claudeui.basketballHoop', '1')
-      render(<FaceCorner mood="calm" size={40} />)
-      press(100, 100)
-      move(100 + DRAG_START_PX + 20, 100)
-      expect(screen.getByTestId('FaceCorner.hoop')).toBeInTheDocument()
-      expect(screen.queryByTestId('FaceCorner.baskets')).toBeNull()
-      window.localStorage.removeItem('claudeui.basketballHoop')
-    })
-
-    it('has a hoop switch in the menu that starts off and turns on', () => {
-      render(<FaceCorner mood="calm" size={40} />)
-      fireEvent.click(face())
-      const toggle = screen.getByTestId('HoopToggle')
-      expect(toggle.getAttribute('aria-pressed')).toBe('false')
-      fireEvent.click(toggle)
-      expect(toggle.getAttribute('aria-pressed')).toBe('true')
-      expect(window.localStorage.getItem('claudeui.basketballHoop')).toBe('1')
-      window.localStorage.removeItem('claudeui.basketballHoop')
     })
 
     it('letting go after a drag is a throw, not a pet', () => {

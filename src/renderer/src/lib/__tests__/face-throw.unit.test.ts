@@ -3,8 +3,6 @@ import {
   BOUNCE,
   clampThrow,
   HANG_MAX_SPEED,
-  hitHoop,
-  hoopFor,
   isHanging,
   isResting,
   keepInside,
@@ -178,46 +176,5 @@ describe('isHanging', () => {
 
   it('is false for a ball racing across its spot', () => {
     expect(isHanging({ ...BALL, x: 700, y: 500 }, HANG_MAX_SPEED + 100, HOME, 20)).toBe(false)
-  })
-})
-
-describe('the hoop', () => {
-  const hoop = hoopFor(BOUNDS)
-  const middle = (hoop.backX + hoop.frontX) / 2
-
-  it('sits on the left wall, wide enough for the ball to drop through', () => {
-    expect(hoop.backX).toBeLessThan(BOUNDS.width / 4)
-    expect(hoop.frontX - hoop.backX).toBeGreaterThan(BOUNDS.radius * 2)
-    expect(hoop.boardTop).toBeLessThan(hoop.rimY)
-  })
-
-  it('counts a basket when the ball drops down through the opening', () => {
-    const before = { ...BALL, x: middle, y: hoop.rimY - 4, vy: 300 }
-    const after = { ...before, y: hoop.rimY + 2 }
-    expect(hitHoop(before, after, hoop, BOUNDS.radius).scored).toBe(true)
-  })
-
-  it('counts nothing for a ball going up through it, or passing outside it', () => {
-    const rising = { ...BALL, x: middle, y: hoop.rimY + 2, vy: -300 }
-    expect(hitHoop({ ...rising, y: hoop.rimY + 6 }, rising, hoop, BOUNDS.radius).scored).toBe(false)
-    const outside = { ...BALL, x: hoop.frontX + 60, y: hoop.rimY + 2, vy: 300 }
-    expect(hitHoop({ ...outside, y: hoop.rimY - 4 }, outside, hoop, BOUNDS.radius).scored).toBe(
-      false
-    )
-  })
-
-  it('bounces a ball off the front of the rim', () => {
-    const falling = { ...BALL, x: hoop.frontX + 5, y: hoop.rimY - BOUNDS.radius, vy: 500 }
-    const hit = hitHoop(falling, falling, hoop, BOUNDS.radius)
-    expect(hit.rimSpeed).toBeGreaterThan(0)
-    expect(hit.ball.vy).toBeLessThan(500)
-    expect(hit.ball.vx).toBeGreaterThan(0)
-  })
-
-  it('leaves a ball far from the rim alone', () => {
-    const away = { ...BALL, x: 600, y: 100, vx: 100, vy: 100 }
-    const hit = hitHoop(away, away, hoop, BOUNDS.radius)
-    expect(hit.ball).toEqual(away)
-    expect(hit.rimSpeed).toBeNull()
   })
 })

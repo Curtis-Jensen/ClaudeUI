@@ -35,7 +35,6 @@ import { ContextBubble } from '../ContextBubble'
 import { contextSources } from '../../../lib/context-sources'
 import { SPEECH_RAIL_GUTTER_PX } from '../SpeechRail'
 import { useSpeakReplies } from '../../../lib/speak/use-speak-replies'
-import { useTypingSounds } from '../../../lib/speak/use-typing-sounds'
 import { useTurnSounds } from '../../../lib/speak/use-turn-sounds'
 import { extractMood, type Mood } from '../../../../../shared/mood'
 import { ContextPressureBanner } from './ContextPressureBanner'
@@ -301,7 +300,6 @@ export function ChatPanel(): React.JSX.Element {
     setFaceDances((n) => n + 1)
   }
   useSpeakReplies(activeSessionId, messages, isRunning)
-  useTypingSounds(isRunning)
   const lastUserMessageId = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) {
       if (messages[i].role === 'user') return messages[i].id
