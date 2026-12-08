@@ -1,4 +1,4 @@
-import { memo } from 'react'
+import { memo, useCallback, useRef, useState } from 'react'
 import ReactMarkdown, { defaultUrlTransform, type UrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { MarkdownImage, localImagePath } from './MarkdownImage'
@@ -15,15 +15,45 @@ const urlTransform: UrlTransform = (url, key, node) => {
   return defaultUrlTransform(url)
 }
 
+// A fenced code block with a Copy button in its corner. The text is read from
+// the rendered <pre> on click, so it copies exactly what is shown.
+function CodeBlock({ children }: { children?: React.ReactNode }): React.JSX.Element {
+  const preRef = useRef<HTMLPreElement>(null)
+  const [copied, setCopied] = useState(false)
+
+  const handleCopy = useCallback(() => {
+    const text = preRef.current?.textContent?.replace(/\n$/, '') ?? ''
+    navigator.clipboard.writeText(text).catch(() => {})
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1500)
+  }, [])
+
+  return (
+    <div className="relative group my-2">
+      <pre
+        ref={preRef}
+        className="bg-bg-secondary border border-border rounded-md p-3 pr-14 overflow-x-auto text-[11px] font-mono leading-[1.6]"
+      >
+        {children}
+      </pre>
+      <button
+        type="button"
+        onClick={handleCopy}
+        data-testid="CodeBlock-copy"
+        className="absolute top-1.5 right-1.5 text-[10px] px-1.5 py-0.5 rounded bg-bg-hover/80 text-text-muted hover:text-text-primary hover:bg-bg-hover transition-colors cursor-pointer backdrop-blur-sm"
+        title="Copy"
+      >
+        {copied ? 'Copied!' : 'Copy'}
+      </button>
+    </div>
+  )
+}
+
 const components = {
   img: ({ src, alt }: { src?: string | Blob; alt?: string }) => (
     <MarkdownImage src={typeof src === 'string' ? src : undefined} alt={alt} />
   ),
-  pre: ({ children }: { children?: React.ReactNode }) => (
-    <pre className="bg-bg-secondary border border-border rounded-md p-3 my-2 overflow-x-auto text-[11px] font-mono leading-[1.6]">
-      {children}
-    </pre>
-  ),
+  pre: ({ children }: { children?: React.ReactNode }) => <CodeBlock>{children}</CodeBlock>,
   code: ({ children, className }: { children?: React.ReactNode; className?: string }) => {
     if (!className) {
       return (
