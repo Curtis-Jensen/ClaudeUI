@@ -33,6 +33,8 @@ export type SpeakOptions = {
 /** Words the voice gets wrong when it reads the letters: spelled on screen, respelled for the ear. */
 const PRONUNCIATIONS: Array<[RegExp, string]> = [
   [/\bYNAB\b/gi, 'Why nab'],
+  [/\bPostgreSQL\b/gi, 'Post gress Q L'],
+  [/\bPostgres\b/gi, 'Post gress'],
   [/\bCLUD SAY\b/g, 'Clud say'],
   [/\bCLUD\b/g, 'Clud']
 ]
