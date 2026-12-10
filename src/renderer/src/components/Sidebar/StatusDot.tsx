@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useClockPhase } from '../../lib/clock-phase'
 
 export const SESSION_DOT_STATES = [
   'attention',
@@ -95,14 +95,8 @@ export function StatusDot({
   status?: string
 }): React.JSX.Element {
   const ripples = RIPPLE.has(state)
-  // A phase on the page's clock, so every busy dot ripples in unison whenever it started:
-  // a list of dots each out of step with the others was distracting. Taken again when the
-  // ripple starts, since that restarts the animation.
-  const phase = useMemo(
-    () => `-${((performance.now() / 1000) % CYCLE_S).toFixed(3)}s`,
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [ripples]
-  )
+  // On the page's clock, so every busy dot ripples in unison: dots out of step were distracting.
+  const phase = useClockPhase(ripples, CYCLE_S)
   const label = labelOverride ?? statusDotLabel(state, runningSubagents)
   return (
     <span

@@ -463,6 +463,8 @@ html[data-shell='web'] #root {
 [data-testid='SessionItem'][data-shine='true']::before,
 [data-testid^='Sidebar.mode.'][data-shine='true']::before {
   animation: session-row-glow 1.6s ease-in-out infinite;
+  /* Set from the page's clock (useClockPhase), so every shining row and tab glows in unison. */
+  animation-delay: var(--shine-phase, 0s);
 }
 
 @media (prefers-reduced-motion: reduce) {
