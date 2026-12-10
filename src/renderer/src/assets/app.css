@@ -403,8 +403,8 @@ html[data-shell='web'] #root {
   animation: status-dot-ring 2s cubic-bezier(0.15, 0.55, 0.35, 1) infinite;
   will-change: transform, opacity;
 }
-/* AFTER the shorthands: `animation:` resets animation-delay. The per-mount
-   negative phase keeps a list of busy rows from rippling in unison. */
+/* AFTER the shorthands: `animation:` resets animation-delay. The negative
+   phase lines every busy dot up on the page's clock, so they ripple in unison. */
 .status-dot--ripple,
 .status-dot--ripple::before,
 .status-dot--ripple::after {

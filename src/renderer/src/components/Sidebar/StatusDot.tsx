@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo } from 'react'
 
 export const SESSION_DOT_STATES = [
   'attention',
@@ -22,6 +22,13 @@ export interface SessionDotInput {
   isSdkActive: boolean
   isWatching: boolean
   /**
+   * The agent is stopped on a question or a permission card for the user (a pending approval).
+   * The turn still reads as running, but nothing is working. It flashes only through
+   * `needsAttention` (set when the card arrives unseen, cleared when the thread is opened), so a
+   * question the user has already looked at and left open stops asking for them.
+   */
+  waitingOnUser: boolean
+  /**
    * Running background tasks that will wake the agent: subagents, shells, monitors and
    * dispatched X-Agents (see `countDotTasks`, which also decides what a session whose engine
    * is not live counts).
@@ -39,7 +46,7 @@ export interface SessionDotInput {
  */
 export function deriveSessionDotState(i: SessionDotInput): SessionDotState {
   if (i.needsAttention && !i.active) return 'attention'
-  if (i.isRunning) return 'running'
+  if (i.isRunning && !i.waitingOnUser) return 'running'
   if (i.runningSubagents > 0) return 'subagents'
   if (i.isSdkActive) return 'idle'
   if (i.isWatching) return 'watching'
@@ -87,8 +94,15 @@ export function StatusDot({
   /** The surface's own name for the state, as `data-status` (the roster's `done`, `stopped`, ...). */
   status?: string
 }): React.JSX.Element {
-  // A random phase per mount, so a list of busy sessions doesn't ripple in unison.
-  const [phase] = useState(() => `-${(Math.random() * CYCLE_S).toFixed(2)}s`)
+  const ripples = RIPPLE.has(state)
+  // A phase on the page's clock, so every busy dot ripples in unison whenever it started:
+  // a list of dots each out of step with the others was distracting. Taken again when the
+  // ripple starts, since that restarts the animation.
+  const phase = useMemo(
+    () => `-${((performance.now() / 1000) % CYCLE_S).toFixed(3)}s`,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ripples]
+  )
   const label = labelOverride ?? statusDotLabel(state, runningSubagents)
   return (
     <span
@@ -101,7 +115,7 @@ export function StatusDot({
       aria-label={label}
       style={{ '--dot-phase': phase } as React.CSSProperties}
       className={`status-dot relative inline-block w-[6px] h-[6px] rounded-full ${
-        RIPPLE.has(state) ? 'status-dot--ripple' : ''
+        ripples ? 'status-dot--ripple' : ''
       } ${className}`}
     />
   )

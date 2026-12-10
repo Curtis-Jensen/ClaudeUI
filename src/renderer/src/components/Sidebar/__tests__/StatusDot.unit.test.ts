@@ -15,6 +15,7 @@ const base: SessionDotInput = {
   isRunning: false,
   isSdkActive: false,
   isWatching: false,
+  waitingOnUser: false,
   runningSubagents: 0
 }
 const derive = (o: Partial<SessionDotInput>): string => deriveSessionDotState({ ...base, ...o })
@@ -37,6 +38,18 @@ describe('deriveSessionDotState', () => {
     expect(derive({ runningSubagents: 1 })).toBe('subagents')
     expect(derive({ isWatching: true, runningSubagents: 1 })).toBe('subagents')
     expect(derive({ isWatching: true })).toBe('watching')
+  })
+
+  it('a turn stopped on a question or permission card is `attention`, never `running`', () => {
+    expect(
+      derive({ needsAttention: true, isRunning: true, isSdkActive: true, waitingOnUser: true })
+    ).toBe('attention')
+    // Once the thread has been opened (attention cleared), a card still left open stops asking.
+    expect(derive({ isRunning: true, isSdkActive: true, waitingOnUser: true })).toBe('idle')
+    // The open thread shows the card itself, so its row just stops working.
+    expect(derive({ active: true, isRunning: true, isSdkActive: true, waitingOnUser: true })).toBe(
+      'idle'
+    )
   })
 
   it('the active session does not show attention', () => {
@@ -68,7 +81,7 @@ describe('statusDotLabel', () => {
 })
 
 // The rules must survive merges (a stylesheet move once nearly dropped them) and `CYCLE_S`
-// must match the CSS cycle, because the random per-dot phase is drawn from it.
+// must match the CSS cycle, because every dot's phase is taken modulo it.
 describe('the status-dot rules in app.css', () => {
   const css = readFileSync(join(__dirname, '../../../assets/app.css'), 'utf-8')
 

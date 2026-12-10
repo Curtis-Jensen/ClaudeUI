@@ -287,7 +287,7 @@ describe('AgentRow', () => {
       expect(dot().classList.contains('status-dot--ripple')).toBe(true)
       expect(dot().getAttribute('data-state')).toBe('running')
       expect(dot().getAttribute('data-status')).toBe('running')
-      // A random phase per dot, as on the session list.
+      // A phase on the page's clock, as on the session list.
       expect(dot().style.getPropertyValue('--dot-phase')).toMatch(/^-\d(\.\d+)?s$/)
     })
 
