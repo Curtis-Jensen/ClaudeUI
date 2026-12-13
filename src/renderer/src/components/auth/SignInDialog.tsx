@@ -501,8 +501,14 @@ function SignInDialogBody({ request }: { request: SignInProviderRequest }): Reac
    */
   useLayoutEffect(() => {
     if (decidedStage !== null || !view) return
+    // Owner override of Ruling 1 (2026-12-12): an automatic re-sign goes
+    // straight to the browser, because the point is that nobody has to click.
+    if (request.autoStart && !isWeb) {
+      void start('reauth')
+      return
+    }
     setStage(request.mode === 'add' || view.autoStart ? 'confirm' : 'choose')
-  }, [decidedStage, view, request.mode])
+  }, [decidedStage, view, request.mode, request.autoStart, isWeb, start])
 
   /** What the body renders. `choose` while the accounts are still unknown. */
   const stage: Stage = decidedStage ?? 'choose'

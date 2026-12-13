@@ -1902,6 +1902,8 @@ export interface SignInProviderRequest {
   /** The stored account the entry point blames, when it knows one. */
   accountId?: string
   retry?: { routingId: string; prompt: string }
+  /** Skip the confirm/choose screen and open the browser flow at once (`useAutoSignIn`). */
+  autoStart?: boolean
 }
 
 /**

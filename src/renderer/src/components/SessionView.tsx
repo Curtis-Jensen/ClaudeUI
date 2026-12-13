@@ -20,6 +20,7 @@ import { useGitWatcher } from '../hooks/useGitWatcher'
 import { useThreadTheme } from '../lib/use-thread-theme'
 import { useAutomationEvents } from '../hooks/useAutomationEvents'
 import { useTerminalColdCleanup } from '../hooks/useTerminalColdCleanup'
+import { useAutoSignIn } from '../hooks/useAutoSignIn'
 import { useIsMobile, useVisualViewportHeight } from '../hooks/useIsMobile'
 import { QuitWorktreeModal } from './QuitWorktreeModal'
 import { RemoteServeBanner } from './RemoteServeBanner'
@@ -208,6 +209,9 @@ export function SessionView(): React.JSX.Element {
 
   // Kill orphaned terminal groups after 10min cold
   useTerminalColdCleanup()
+
+  // Open the browser sign-in as soon as a credential needs re-signing
+  useAutoSignIn()
 
   /**
    * Whether THIS host answers `open-settings`, rather than `SettingsPanel`.
