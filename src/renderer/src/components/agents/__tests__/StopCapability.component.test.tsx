@@ -23,20 +23,24 @@ vi.mock('../../chat/MarkdownRenderer', () => ({
   MarkdownRenderer: (p: { content: string }) => <div data-testid="md">{p.content}</div>
 }))
 import { TaskEntry } from '../../TaskDetailPanel/TaskEntry'
-import { MessageBubble } from '../../chat/MessageBubble'
+import { TaskCard } from '../../chat/TaskCard'
+import { engineToolMap } from '../../chat/tool-registry/engine-tool-maps'
+import { hostedMcpKind } from '../../../../../shared/tool-kinds'
 
 const ROUTE = 'route-stop-capability'
+
+type ToolUseBlock = Extract<ContentBlock, { type: 'tool_use' }>
 
 // opencode's own tools, as its session reports them: the native `subagent` (`task` on 1.x; both map
 // to the task card) and the bridge's dispatch. opencode 2.x advertises `backgroundTasks` (per-agent
 // Stop, ADR-111), so the `false` cases below pin the gate itself, not what opencode reports today.
-const nativeUse = (toolUseId: string, toolName = 'task'): ContentBlock => ({
+const nativeUse = (toolUseId: string, toolName = 'task'): ToolUseBlock => ({
   type: 'tool_use',
   toolUseId,
   toolName,
   toolInput: { description: 'native one', subagent_type: 'explore', prompt: 'look' }
 })
-const dispatchUse = (toolUseId: string): ContentBlock => ({
+const dispatchUse = (toolUseId: string): ToolUseBlock => ({
   type: 'tool_use',
   toolUseId,
   toolName: 'claudeui_dispatch_agent',
@@ -115,17 +119,29 @@ describe('Stop on a running task follows capabilities.backgroundTasks (native) a
       .getAllByTestId('AgentRow')
       .find((el) => el.getAttribute('data-tool-use-id') === toolUseId)!
   const cardFor = (index: number): HTMLElement => screen.getAllByTestId('TaskCard')[index]
+  /**
+   * The chat no longer draws task cards in a message (hidden-shell.ts: only code edits show), so
+   * each call's card is rendered on its own, from the view the engine's tool map gives it, as
+   * MessageBubble's renderToolBlock does.
+   */
+  const renderCards = (engineId: 'opencode' | 'claude', ...blocks: ToolUseBlock[]): void => {
+    const toolMap = engineToolMap(engineId)
+    render(
+      <>
+        {blocks.map((block) => {
+          const kind = hostedMcpKind(block.toolName) ?? toolMap.kindOf(block.toolName)
+          const view = toolMap.normalize(kind, block.toolInput, undefined, block.toolName)
+          if (view.kind !== 'task') throw new Error(`${block.toolName} is not a task card`)
+          return <TaskCard key={block.toolUseId} block={block} view={view} />
+        })}
+      </>
+    )
+  }
 
   describe('TaskCard', () => {
     it('opencode with backgroundTasks off: no Stop on the native task, Stop on the dispatch', async () => {
       setSession([assistant(nativeUse('toolu_n'), dispatchUse('toolu_d'))], 'opencode', false)
-      render(
-        <MessageBubble
-          message={assistant(nativeUse('toolu_n'), dispatchUse('toolu_d'))}
-          pendingApprovals={[]}
-          isLastAssistant
-        />
-      )
+      renderCards('opencode', nativeUse('toolu_n'), dispatchUse('toolu_d'))
       expect(screen.getAllByTestId('TaskCard')).toHaveLength(2)
       expect(cardFor(0).querySelector('[data-testid="TaskCard.stop"]')).toBeNull()
       const dispatchStop = cardFor(1).querySelector('[data-testid="TaskCard.stop"]')
@@ -138,13 +154,7 @@ describe('Stop on a running task follows capabilities.backgroundTasks (native) a
 
     it('opencode with backgroundTasks on (2.x): Stop on the native subagent card, through the session', async () => {
       setSession([assistant(nativeUse('toolu_n', 'subagent'))], 'opencode', true)
-      render(
-        <MessageBubble
-          message={assistant(nativeUse('toolu_n', 'subagent'))}
-          pendingApprovals={[]}
-          isLastAssistant
-        />
-      )
+      renderCards('opencode', nativeUse('toolu_n', 'subagent'))
       const stop = cardFor(0).querySelector('[data-testid="TaskCard.stop"]')
       expect(stop).not.toBeNull()
       await act(async () => {
@@ -157,13 +167,7 @@ describe('Stop on a running task follows capabilities.backgroundTasks (native) a
 
     it('an engine WITH background tasks keeps Stop on the native task', () => {
       setSession([assistant(nativeUse('toolu_n', 'Agent'))], 'claude', true)
-      render(
-        <MessageBubble
-          message={assistant(nativeUse('toolu_n', 'Agent'))}
-          pendingApprovals={[]}
-          isLastAssistant
-        />
-      )
+      renderCards('claude', nativeUse('toolu_n', 'Agent'))
       expect(cardFor(0).querySelector('[data-testid="TaskCard.stop"]')).not.toBeNull()
     })
   })

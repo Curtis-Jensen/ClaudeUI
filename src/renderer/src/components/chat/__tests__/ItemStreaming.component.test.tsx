@@ -156,7 +156,8 @@ it('seeds the live thinking timer from the item open, not from the message', () 
         activeThinking={[{ index: 1 }]}
       />
     )
-    expect(screen.getByTestId('ThinkingBlock.toggle').textContent).toContain('(60s)')
+    // A minute or more reads in minutes and seconds.
+    expect(screen.getByTestId('ThinkingBlock.toggle').textContent).toContain('(1m 0s)')
   } finally {
     vi.useRealTimers()
   }

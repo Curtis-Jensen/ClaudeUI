@@ -21,17 +21,29 @@ vi.mock('../../chat/MarkdownRenderer', () => ({
   MarkdownRenderer: (p: { content: string }) => <div data-testid="md">{p.content}</div>
 }))
 import { TaskEntry } from '../../TaskDetailPanel/TaskEntry'
-import { MessageBubble } from '../../chat/MessageBubble'
+import { TaskCard } from '../../chat/TaskCard'
 
 const ROUTE = 'route-queued-surfaces'
 const DISPATCH = 'mcp__claude-ui-collab__dispatch_agent'
 
-const dispatchUse = (toolUseId: string, description: string): ContentBlock => ({
+type ToolUseBlock = Extract<ContentBlock, { type: 'tool_use' }>
+const dispatchUse = (toolUseId: string, description: string): ToolUseBlock => ({
   type: 'tool_use',
   toolUseId,
   toolName: DISPATCH,
   toolInput: { engine: 'pi', prompt: 'do it', description }
 })
+/**
+ * The chat no longer draws task cards in a message (hidden-shell.ts: only code edits show), so
+ * the card is rendered on its own, as the queued second dispatch of the pair.
+ */
+const queuedCard = (): React.JSX.Element => (
+  <TaskCard
+    block={dispatchUse('toolu_b', 'second')}
+    view={{ kind: 'task', description: 'second', prompt: 'do it', dispatch: { engine: 'pi' } }}
+    queued
+  />
+)
 const agentUse = (toolUseId: string): ContentBlock => ({
   type: 'tool_use',
   toolUseId,
@@ -213,7 +225,7 @@ describe('a queued dispatch call in the task panel and the agent roster (L2, C1)
       setSession(pair())
       const r = renderHook(() => useAgentRoster()).result.current
       render(<TaskEntry toolUseId="toolu_b" />)
-      render(<MessageBubble message={pair()[0]} pendingApprovals={[]} isLastAssistant />)
+      render(queuedCard())
       await act(async () => {
         render(
           React.createElement(AgentRosterList, {
@@ -232,7 +244,7 @@ describe('a queued dispatch call in the task panel and the agent roster (L2, C1)
       await act(async () => {
         fireEvent.click(rowStop()!)
       })
-      const cardB = screen.getAllByTestId('TaskCard')[1]
+      const cardB = screen.getByTestId('TaskCard')
       expect(pill()).toEqual(['toolu_b'])
       expect(screen.queryByTestId('TaskEntry.stop')).not.toBeInTheDocument()
       expect(screen.getByTestId('TaskEntry')).toHaveTextContent('stopping...')
@@ -249,7 +261,7 @@ describe('a queued dispatch call in the task panel and the agent roster (L2, C1)
     it('a Stop from the panel is seen by the card and the roster row too', async () => {
       setSession(pair())
       const r = renderHook(() => useAgentRoster()).result.current
-      render(<MessageBubble message={pair()[0]} pendingApprovals={[]} isLastAssistant />)
+      render(queuedCard())
       render(<TaskEntry toolUseId="toolu_b" />)
       await act(async () => {
         render(
@@ -264,7 +276,7 @@ describe('a queued dispatch call in the task panel and the agent roster (L2, C1)
       await act(async () => {
         fireEvent.click(screen.getByTestId('TaskEntry.stop'))
       })
-      expect(screen.getAllByTestId('TaskCard')[1]).toHaveTextContent('stopping...')
+      expect(screen.getByTestId('TaskCard')).toHaveTextContent('stopping...')
       const row = screen
         .getAllByTestId('AgentRow')
         .find((el) => el.getAttribute('data-tool-use-id') === 'toolu_b')!

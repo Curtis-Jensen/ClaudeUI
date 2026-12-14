@@ -23,8 +23,10 @@ vi.mock('../MarkdownRenderer', () => ({
 
 import { TaskCard } from '../TaskCard'
 import { MessageBubble } from '../MessageBubble'
+import { isQueuedDispatchCall } from '../task-state'
 
 type ToolUseBlock = Extract<ContentBlock, { type: 'tool_use' }>
+type ToolResultBlock = Extract<ContentBlock, { type: 'tool_result' }>
 
 const ROUTE = 'route-taskcard-queued'
 const DISPATCH = 'mcp__claude-ui-collab__dispatch_agent'
@@ -230,11 +232,53 @@ describe('TaskCard — a dispatch call that has not started (L2)', () => {
     expect(pill()).toEqual([])
   })
 
-  describe('in a message (MessageBubble)', () => {
+  describe('in a message', () => {
     const states = (): string[] =>
       screen.getAllByTestId('TaskCard').map((el) => el.getAttribute('data-status') ?? '')
-    const bubble = (message: ChatMessage): ReturnType<typeof render> =>
-      render(<MessageBubble message={message} pendingApprovals={[]} isLastAssistant />)
+    /**
+     * The chat no longer draws task cards in a message (hidden-shell.ts: only code edits show),
+     * so each dispatch of the message gets its card here, with its result and the queued flag
+     * worked out the way MessageBubble works it out (isQueuedDispatchCall over the message).
+     */
+    const bubble = (message: ChatMessage): ReturnType<typeof render> => {
+      const status = useSessionStore.getState().sessions[ROUTE].status
+      const blocks = message.content.filter(
+        (b): b is ToolUseBlock => b.type === 'tool_use' && b.toolName === DISPATCH
+      )
+      const resultOf = (id: string): ToolResultBlock | undefined =>
+        message.content.find(
+          (b): b is ToolResultBlock => b.type === 'tool_result' && b.toolUseId === id
+        )
+      return render(
+        <>
+          {blocks.map((block) => (
+            <TaskCard
+              key={block.toolUseId}
+              block={block}
+              view={view}
+              result={resultOf(block.toolUseId)}
+              queued={isQueuedDispatchCall({
+                engineId: status.engineId,
+                turnRunning: status.state === 'running',
+                content: message.content,
+                block
+              })}
+            />
+          ))}
+        </>
+      )
+    }
+
+    it('MessageBubble itself draws no task card (only code edits are shown)', () => {
+      render(
+        <MessageBubble
+          message={assistant(dispatchBlock('toolu_a'), dispatchBlock('toolu_b'))}
+          pendingApprovals={[]}
+          isLastAssistant
+        />
+      )
+      expect(screen.queryByTestId('TaskCard')).not.toBeInTheDocument()
+    })
 
     it('the second dispatch of one message queues behind the first', () => {
       bubble(assistant(dispatchBlock('toolu_a'), dispatchBlock('toolu_b')))

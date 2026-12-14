@@ -11,6 +11,7 @@ import { render, fireEvent, waitFor } from '@testing-library/react'
 import { useSessionStore } from '../../../../stores/session-store'
 import { bootTestApp, type TestApp } from '@test/helpers/boot-test-app'
 import { MessageBubble } from '../../../chat/MessageBubble'
+import { ToolCallBlock } from '../../../chat/ToolCallBlock'
 import { ImageGalleryProvider, useImageGallery } from '../ImageGalleryProvider'
 import type { ChatMessage, ContentBlock, ToolResultImage } from '../../../../../../shared/types'
 import { blobRefOf } from '@test/helpers/blob-refs'
@@ -42,10 +43,37 @@ function userMessage(id: string, content: ContentBlock[]): ChatMessage {
   return { id, role: 'user', content, timestamp: 1 }
 }
 
+type ToolUseBlock = Extract<ContentBlock, { type: 'tool_use' }>
+type ToolResultBlock = Extract<ContentBlock, { type: 'tool_result' }>
+
+/**
+ * The chat hides tool calls other than code edits (hidden-shell.ts), so MessageBubble no longer
+ * draws a Read's card. A message holding tool calls is drawn here the way MessageBubble draws a
+ * shown one, through the ToolCallBlock host (→ ToolCard), each with its own result.
+ */
+function ToolCalls({ message }: { message: ChatMessage }): React.JSX.Element {
+  const uses = message.content.filter((b): b is ToolUseBlock => b.type === 'tool_use')
+  const resultOf = (id: string): ToolResultBlock | undefined =>
+    message.content.find(
+      (b): b is ToolResultBlock => b.type === 'tool_result' && b.toolUseId === id
+    )
+  return (
+    <>
+      {uses.map((block) => (
+        <ToolCallBlock key={block.toolUseId} block={block} result={resultOf(block.toolUseId)} />
+      ))}
+    </>
+  )
+}
+
 function renderChat(messages: ChatMessage[], wrap = true): ReturnType<typeof render> {
-  const bubbles = messages.map((m) => (
-    <MessageBubble key={m.id} message={m} pendingApprovals={[]} isLastAssistant={false} />
-  ))
+  const bubbles = messages.map((m) =>
+    m.content.some((b) => b.type === 'tool_use') ? (
+      <ToolCalls key={m.id} message={m} />
+    ) : (
+      <MessageBubble key={m.id} message={m} pendingApprovals={[]} isLastAssistant={false} />
+    )
+  )
   return render(
     wrap ? (
       <ImageGalleryProvider messages={messages}>{bubbles}</ImageGalleryProvider>
@@ -199,10 +227,11 @@ describe('ImageGalleryProvider + MessageBubble thumbnails', () => {
  * Layer 2b: images a TOOL returned — `tool_result.images` → the strip in the
  * tool card → the viewer's "Tool results" tab.
  *
- * Rendered through the real MessageBubble → renderToolBlock → ToolCard chain, so
- * this also pins that ToolCard's shared placement covers a kind whose body would
- * otherwise hide the result section (fileRead with an empty `toolResult`, which
- * is exactly what an image-only Read produces).
+ * Rendered through the real ToolCallBlock → ToolCard chain (MessageBubble hides
+ * a Read now, see `ToolCalls` above), so this also pins that ToolCard's shared
+ * placement covers a kind whose body would otherwise hide the result section
+ * (fileRead with an empty `toolResult`, which is exactly what an image-only Read
+ * produces).
  */
 describe('ImageGalleryProvider + tool-result image thumbnails', () => {
   let app: TestApp

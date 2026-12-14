@@ -1,6 +1,7 @@
 /**
- * Layer 2: diagram card → session-wide gallery, against the real MessageBubble →
- * ToolCard → DiagramBody → MermaidDiagram chain.
+ * Layer 2: diagram card → session-wide gallery, against the real ToolCallBlock →
+ * ToolCard → DiagramBody → MermaidDiagram chain (MessageBubble hides the call, see
+ * `renderChat`; one case below pins that).
  *
  * The interesting behaviour is that the gallery contains diagrams that were never
  * rendered by a card: `openDiagram` has to produce their SVG on demand, decide
@@ -18,6 +19,7 @@ import { act, render, fireEvent, waitFor } from '@testing-library/react'
 import { useSessionStore } from '../../../../stores/session-store'
 import { bootTestApp, type TestApp } from '@test/helpers/boot-test-app'
 import { MessageBubble } from '../../MessageBubble'
+import { ToolCallBlock } from '../../ToolCallBlock'
 import {
   DiagramGalleryProvider,
   useDiagramGallery,
@@ -63,13 +65,22 @@ function Probe(): null {
   return null
 }
 
+type ToolUseBlock = Extract<ContentBlock, { type: 'tool_use' }>
+
+/**
+ * The chat hides tool calls other than code edits (hidden-shell.ts), and a render_mermaid call
+ * is an MCP call, so MessageBubble no longer draws its card. Each diagram call is drawn here the
+ * way MessageBubble draws a shown one, through the ToolCallBlock host (→ ToolCard → DiagramBody).
+ */
 function renderChat(messages: ChatMessage[]): ReturnType<typeof render> {
   return render(
     <DiagramGalleryProvider messages={messages}>
       <Probe />
-      {messages.map((m) => (
-        <MessageBubble key={m.id} message={m} pendingApprovals={[]} isLastAssistant={false} />
-      ))}
+      {messages.flatMap((m) =>
+        m.content
+          .filter((b): b is ToolUseBlock => b.type === 'tool_use')
+          .map((block) => <ToolCallBlock key={block.toolUseId} block={block} />)
+      )}
     </DiagramGalleryProvider>
   )
 }
@@ -217,6 +228,16 @@ describe('DiagramGalleryProvider', () => {
     )
     expect(seen).toHaveLength(2)
     expect(seen[1]).toBe(seen[0])
+  })
+
+  it('MessageBubble itself draws no diagram card (tool calls other than code edits are hidden)', () => {
+    const { queryByTestId } = render(
+      <DiagramGalleryProvider messages={TWO}>
+        <MessageBubble message={TWO[0]} pendingApprovals={[]} isLastAssistant={false} />
+      </DiagramGalleryProvider>
+    )
+    expect(queryByTestId('ToolCard')).toBeNull()
+    expect(queryByTestId('MermaidDiagram.canvas')).toBeNull()
   })
 
   it('reuses the module render cache across opens', async () => {

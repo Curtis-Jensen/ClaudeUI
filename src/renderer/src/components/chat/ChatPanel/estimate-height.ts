@@ -34,6 +34,7 @@ import { asChangedFilesView, isHiddenShellCall } from '../tool-registry/hidden-s
 import { detectOutputFormat } from '../../../lib/shell-highlight'
 import { groupSearchResult } from '../tool-registry/kinds/SearchBody'
 import { TERMINAL_BOX_MAX_HEIGHT } from '../terminal-box'
+import { stripMoodTag } from '../../../../../shared/mood'
 
 // ── Settings that change the default rendering ───────────────────────────────
 
@@ -179,6 +180,12 @@ const THINKING_BODY_MAX = 320
 const THINKING_INDENT = 14
 /** The Fork row (opacity-0 but laid out): text-[10px] button + the container's gap-2. */
 const FORK_ROW = 10 * INHERITED_LINE + ITEM_GAP
+/** The Listen row (SpeakButton) under a message with text: text-[10px] controls + the container's gap-2. */
+const SPEAK_ROW = 10 * INHERITED_LINE + ITEM_GAP
+/** Assistant text bubble (ContentBlockView): `max-w-[92%] px-4 py-2.5`. */
+const ASSISTANT_MAX_FRACTION = 0.92
+const ASSISTANT_PAD_X = 32
+const ASSISTANT_PAD_Y = 20
 /** User bubble: `max-w-[85%] px-4 py-2.5`. */
 const USER_MAX_FRACTION = 0.85
 const USER_PAD_X = 32
@@ -582,7 +589,11 @@ function passiveCardHeight(
   o: EstimateOptions
 ): number {
   const isRead = kind === 'fileRead'
-  const expanded = isRead ? o.expandToolCalls && o.expandReadResults : o.expandToolCalls
+  // An edit card (a command that changed files included) never opens inline: its diff opens
+  // over the whole window instead (ToolCard's isEditKind), so it is a header only.
+  const isEdit = view.kind === 'fileEdit'
+  const expanded =
+    !isEdit && (isRead ? o.expandToolCalls && o.expandReadResults : o.expandToolCalls)
   const border = result && !result.isError ? CARD_BORDER_COLOURED : CARD_BORDER_IDLE
   let h = border + CARD_HEADER
   if (expanded) {
@@ -773,14 +784,23 @@ function assistantHeight(message: ChatMessage, columnPx: number, o: EstimateOpti
         : 0
       items.push(THINKING_TOGGLE + body)
     } else if (block.type === 'text' && block.text) {
-      items.push(estimateMarkdownHeight(block.text, columnPx))
+      // The hidden mood tag is stripped; a text that was nothing else renders nothing.
+      const shown = stripMoodTag(block.text)
+      if (!shown) continue
+      items.push(
+        ASSISTANT_PAD_Y +
+          estimateMarkdownHeight(shown, columnPx * ASSISTANT_MAX_FRACTION - ASSISTANT_PAD_X)
+      )
     }
   }
   flush()
 
   const body =
     items.length === 0 ? 0 : items.reduce((a, b) => a + b, 0) + (items.length - 1) * ITEM_GAP
-  return body + (o.forkRow ? FORK_ROW : 0)
+  // Listen shows under any message with text (held back only while the newest one streams,
+  // which the estimate cannot know and which is on screen anyway).
+  const speaks = message.content.some((b) => b.type === 'text' && b.text)
+  return body + (speaks ? SPEAK_ROW : 0) + (o.forkRow ? FORK_ROW : 0)
 }
 
 /**

@@ -61,11 +61,21 @@ describe('textureCss', () => {
   })
 
   it.each(REAL as TextureKind[])('%s stays faint: nothing in it is near solid', (kind) => {
-    const alphas = [...decode(textureCss(kind, 27)!.image).matchAll(/ \/ ([\d.]+)\)/g)].map((m) =>
+    const svg = decode(textureCss(kind, 27)!.image)
+    // A texture fades its colors one of two ways: a see-through color (`hsl(... / 0.2)`), or
+    // solid colors in a group faded by an opacity attribute (the pumpkin patch, so overlapping
+    // shapes don't double up). Either way something has to fade it, and nothing may be near solid.
+    const alphas = [...svg.matchAll(/ \/ ([\d.]+)\)/g)].map((m) => Number(m[1]))
+    const faders = [...svg.matchAll(/(?:^|\s)(?:stroke-|fill-)?opacity="([\d.]+)"/g)].map((m) =>
       Number(m[1])
     )
-    expect(alphas.length).toBeGreaterThan(0)
-    expect(Math.max(...alphas)).toBeLessThanOrEqual(0.4)
+    if (alphas.length) {
+      expect(Math.max(...alphas)).toBeLessThanOrEqual(0.4)
+      return
+    }
+    // Faded by groups alone: one may go to half (the pumpkin's ground shadow, a dark color at 0.5).
+    expect(faders.length).toBeGreaterThan(0)
+    expect(Math.max(...faders)).toBeLessThanOrEqual(0.5)
   })
 
   it('the textures are all different from one another', () => {

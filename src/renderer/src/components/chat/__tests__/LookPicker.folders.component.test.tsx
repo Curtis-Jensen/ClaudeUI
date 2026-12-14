@@ -35,7 +35,14 @@ describe('LookPicker folder editing', () => {
   it('moves a background into another folder, and the picker shows it there', () => {
     render(<LookPicker />)
     openEditor()
-    fireEvent.change(screen.getByTestId('LookPicker.move.dots'), { target: { value: 'Tech' } })
+    // The folder picker is the themed SelectMenu (no native <select> in the renderer).
+    fireEvent.click(screen.getByTestId('LookPicker.move.dots.trigger'))
+    const move = screen.getByTestId('LookPicker.move.dots.menu')
+    fireEvent.click(
+      within(move)
+        .getAllByTestId('LookPicker.move.dots.option')
+        .find((o) => o.getAttribute('data-id') === 'Tech')!
+    )
     const tech = screen.getByTestId('LookPicker.folder.Tech')
     expect(within(tech).getByTestId('LookPicker.texture.dots')).toBeInTheDocument()
     expect(useTextureFolders.getState().folders.find((f) => f.name === 'Tech')?.kinds).toContain(

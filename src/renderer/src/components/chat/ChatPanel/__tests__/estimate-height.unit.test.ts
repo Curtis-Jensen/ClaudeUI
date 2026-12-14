@@ -55,10 +55,12 @@ describe('wrappedLineCount', () => {
 })
 
 describe('assistant prose', () => {
-  it('one line is one 13px/1.6 line', () => {
-    expect(est(assistant(text('Done.')))).toBe(21)
-  })
+  /** The text bubble's py-2.5 (20) and the Listen row under the message (15 + the 8px gap). */
+  const CHROME = 20 + 23
 
+  it('one line is one 13px/1.6 line in its bubble, plus the Listen row', () => {
+    expect(est(assistant(text('Done.')))).toBe(Math.round(13 * 1.6 + CHROME))
+  })
   it('a narrower column is taller, a wider one shorter', () => {
     const m = assistant(text(prose(6)))
     expect(est(m, 300)).toBeGreaterThan(est(m, 700))
@@ -66,7 +68,10 @@ describe('assistant prose', () => {
   })
 
   it('scales roughly with the amount of text', () => {
-    expect(est(assistant(text(prose(12))))).toBeGreaterThan(3 * est(assistant(text(prose(3)))))
+    // The text part, without the fixed bubble padding and Listen row.
+    expect(est(assistant(text(prose(12)))) - CHROME).toBeGreaterThan(
+      3 * (est(assistant(text(prose(3)))) - CHROME)
+    )
   })
 
   it('an empty text block renders nothing', () => {
@@ -74,8 +79,8 @@ describe('assistant prose', () => {
   })
 
   it('paragraphs are separated by the 8px paragraph margin only', () => {
-    const one = est(assistant(text('first')))
-    const two = est(assistant(text('first\n\nsecond')))
+    const one = est(assistant(text('first'))) - CHROME
+    const two = est(assistant(text('first\n\nsecond'))) - CHROME
     expect(two).toBe(Math.round(one * 2 + 8))
   })
 
@@ -260,15 +265,16 @@ describe('tool cards', () => {
     expect(est(assistant(...tool('Task', { description: 'd', prompt: 'p' }, 'launched')))).toBe(70)
   })
 
-  it('an edit grows with its diff rows', () => {
+  it('an edit is its header only, whatever the diff (the diff opens over the whole window)', () => {
     const edit = (n: number): number =>
       est(
         assistant(
           ...tool('Edit', { file_path: 'a.ts', old_string: lines(n), new_string: lines(n) }, 'ok')
         )
       )
-    // 18 more lines on each side = 36 more 16px rows.
-    expect(edit(20) - edit(2)).toBe(36 * 16)
+    // ToolCard never opens an edit card inline: h-9 header + the success border-2.
+    expect(edit(2)).toBe(36 + 4)
+    expect(edit(20)).toBe(edit(2))
   })
 
   it('search results are one row per file', () => {
@@ -391,7 +397,9 @@ describe('column width', () => {
 
   it('a resize inside a bucket changes no estimate', () => {
     const m = assistant(text(prose(8)))
-    expect(est(m, bucketColumnWidth(710))).toBe(est(m, bucketColumnWidth(735)))
+    // 705 and 720 both round to the 700 bucket (735 would already round to 750).
+    expect(bucketColumnWidth(705)).toBe(bucketColumnWidth(720))
+    expect(est(m, bucketColumnWidth(705))).toBe(est(m, bucketColumnWidth(720)))
   })
 
   it('has a default from the chat width settings before anything is measured', () => {

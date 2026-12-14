@@ -18,6 +18,7 @@ import {
   BLACK_HUE
 } from '../../lib/thread-theme'
 import { useSessionStore } from '../../stores/session-store'
+import { SelectMenu } from '../shared/SelectMenu'
 
 /**
  * One button in the face menu that opens a panel for this chat's look: every background texture
@@ -194,19 +195,14 @@ export function LookPicker({
           </button>
         )}
         {editing && (
-          <select
-            data-testid={`LookPicker.move.${kind}`}
-            aria-label={`Folder for ${textureLabel(kind)}`}
+          <SelectMenu
+            testid={`LookPicker.move.${kind}`}
+            ariaLabel={`Folder for ${textureLabel(kind)}`}
             value={folders.find((folder) => folder.kinds.includes(kind))?.name ?? ''}
-            onChange={(e) => moveTexture(kind, e.target.value)}
-            className="mt-0.5 w-full cursor-pointer rounded bg-bg-tertiary text-[9px] text-text-secondary"
-          >
-            {folders.map((folder) => (
-              <option key={folder.name} value={folder.name}>
-                {folder.name}
-              </option>
-            ))}
-          </select>
+            options={folders.map((folder) => ({ value: folder.name, label: folder.name }))}
+            onChange={(name) => moveTexture(kind, name)}
+            triggerClassName="mt-0.5 w-full rounded bg-bg-tertiary px-1 text-[9px] text-text-secondary"
+          />
         )}
       </div>
     )
@@ -385,7 +381,11 @@ export function LookPicker({
                 data-testid={`LookPicker.color.${h}`}
                 aria-pressed={h === hue}
                 aria-label={
-                  h === BLACK_HUE ? 'Color black' : isBlack(h) ? `Color black ${baseHue(h)}` : `Color ${h}`
+                  h === BLACK_HUE
+                    ? 'Color black'
+                    : isBlack(h)
+                      ? `Color black ${baseHue(h)}`
+                      : `Color ${h}`
                 }
                 onClick={() => setColor(sessionId, h)}
                 className="h-5 w-5 cursor-pointer rounded-full border-2 transition-transform hover:scale-110"
