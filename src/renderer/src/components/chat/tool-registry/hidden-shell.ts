@@ -1,14 +1,20 @@
 /**
  * Tool calls are not shown in the chat (the owner's choice): only code edits are.
  * A file edit or write always shows; a shell command shows only when it changed
- * files, and then as those files' diffs (see `asChangedFilesView`). Anything else
- * (reads, searches, MCP calls, ...) is hidden. Cards that need the person always
+ * files, and then as those files' diffs (see `asChangedFilesView`). Diagrams and
+ * mockups show too: the picture is the answer, not a step on the way to it.
+ * Anything else (reads, searches, MCP calls, ...) is hidden. Cards that need the person always
  * show: waiting on their approval, blocked or flagged by the permission judge, or
  * a plan or question asked of them.
  */
 
 import type { FileDiff } from '../../../../../shared/types'
-import type { EngineToolMap, ToolKind, ToolView } from '../../../../../shared/tool-kinds'
+import {
+  hostedMcpKind,
+  type EngineToolMap,
+  type ToolKind,
+  type ToolView
+} from '../../../../../shared/tool-kinds'
 
 export function isHiddenShellCall(
   toolMap: EngineToolMap,
@@ -16,8 +22,9 @@ export function isHiddenShellCall(
   result: { fileDiffs?: FileDiff[] } | undefined,
   needsPerson: boolean
 ): boolean {
-  const kind = toolMap.kindOf(toolName)
+  const kind = hostedMcpKind(toolName) ?? toolMap.kindOf(toolName)
   if (needsPerson) return false
+  if (kind === 'diagram' || kind === 'mockup') return false
   if (kind === 'fileEdit' || kind === 'fileWrite' || kind === 'plan' || kind === 'question') {
     return false
   }
