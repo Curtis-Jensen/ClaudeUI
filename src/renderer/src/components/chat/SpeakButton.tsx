@@ -7,7 +7,7 @@ import {
   resumeSpeech,
   skipSpeech,
   speakMessage,
-  stopSpeaking,
+  stopCurrentSpeech,
   subscribeSpeaking
 } from '../../lib/speak/kokoro-speaker'
 import { useSpeechProgress } from '../../lib/speak/use-speech-progress'
@@ -41,7 +41,8 @@ export function SpeakButton({
 
   const onClick = (): void => {
     if (speaking) {
-      stopSpeaking()
+      // Stops this message only: a reply queued behind it is still read.
+      stopCurrentSpeech()
       return
     }
     void speakMessage(text, messageId).then((reached) => {

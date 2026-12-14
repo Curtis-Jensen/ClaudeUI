@@ -196,13 +196,53 @@ class SessionStoreMirror {
     return written
   }
 
+  /**
+   * Add messages the phone wrote to chats this computer already has: entries
+   * from the last two days marked `entrypoint: "claude-phone"` whose uuid the
+   * local file doesn't hold yet are appended in order. Returns how many
+   * entries were added.
+   */
+  async pullPhoneAppends(root: string = PROJECTS_ROOT): Promise<number> {
+    if (!this.enabled() || !this.sql) return 0
+    const sql = this.sql
+    const groups = await sql<{ project_key: string; session_id: string; entries: Array<{ uuid?: string }> }[]>`
+      select project_key, session_id, json_agg(entry order by id) as entries
+      from ${sql(TABLE)}
+      where subpath is null
+        and entry->>'entrypoint' = 'claude-phone'
+        and created_at > now() - interval '2 days'
+      group by 1, 2`
+    let added = 0
+    for (const g of groups) {
+      const file = localPathForKey({ projectKey: g.project_key, sessionId: g.session_id }, root)
+      if (!file || !fs.existsSync(file)) continue
+      const local = new Set<string>()
+      for (const line of (await fs.promises.readFile(file, 'utf8')).split('\n')) {
+        if (!line) continue
+        try {
+          const uuid = (JSON.parse(line) as { uuid?: unknown }).uuid
+          if (typeof uuid === 'string') local.add(uuid)
+        } catch {
+          /* a torn last line; the next pull sees it whole */
+        }
+      }
+      const missing = g.entries.filter((e) => typeof e.uuid === 'string' && !local.has(e.uuid))
+      if (missing.length === 0) continue
+      await fs.promises.appendFile(file, missing.map((e) => JSON.stringify(e)).join('\n') + '\n')
+      added += missing.length
+    }
+    return added
+  }
+
   /** Pull once now, then every minute. Safe to call when no store is set up. */
   startPulling(): void {
     if (!this.enabled()) return
     const pull = (): void => {
       this.pullMissing()
-        .then((n) => {
+        .then(async (n) => {
           if (n > 0) logger.info('SessionStore', `pulled ${n} transcript(s) from the store`)
+          const added = await this.pullPhoneAppends()
+          if (added > 0) logger.info('SessionStore', `added ${added} phone message(s) to existing chats`)
         })
         .catch((err) => logger.error('SessionStore', `pull failed: ${safeMessage(err)}`))
     }

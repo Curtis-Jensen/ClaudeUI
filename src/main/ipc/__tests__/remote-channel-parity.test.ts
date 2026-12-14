@@ -262,7 +262,10 @@ const AGENT_TYPE_SWEEP: Record<string, { capability: Capability; kind: 'command'
 const SIDEBAR_CARD_SWEEP: Record<string, { capability: Capability; kind: 'command' | 'query' }> = {
   'usage-pace:get': { capability: 'config', kind: 'query' },
   'usage-pace:check': { capability: 'config', kind: 'command' },
-  'video-edit:status': { capability: 'config', kind: 'query' }
+  'video-edit:status': { capability: 'config', kind: 'query' },
+  'dev-server:status': { capability: 'config', kind: 'query' },
+  'dev-server:control-status': { capability: 'config', kind: 'query' },
+  'dev-server:control': { capability: 'config', kind: 'command' }
 }
 
 /** Every channel the two shared config modules declare: S1b plus what followed. */

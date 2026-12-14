@@ -2778,12 +2778,15 @@ describe('remote surface parity (phase 1 port)', () => {
         ...VOICE_PACK_CHANNELS,
         ...SYNC_TIMING_CHANNELS,
         // This fork's additions: the branch's pull request state (git panel), and
-        // the usage pace and video edit cards, declared once in
+        // the usage pace, video edit and dev server cards, declared once in
         // `config-commands.ts` and spread by both transports.
         'git:pr-state',
         'usage-pace:get',
         'usage-pace:check',
-        'video-edit:status'
+        'video-edit:status',
+        'dev-server:status',
+        'dev-server:control-status',
+        'dev-server:control'
       ].sort()
     )
   })

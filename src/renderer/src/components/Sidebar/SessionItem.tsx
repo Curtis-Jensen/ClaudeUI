@@ -14,6 +14,16 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 import { linkedWorktreeFor } from '../../../../shared/linked-worktree'
 import { useBranchPr } from '../../lib/branch-pr-state'
 import { BranchPrIcon } from './BranchPrIcon'
+import { useClockPhase } from '../../lib/clock-phase'
+import { sendChatToPhone, useSendToPhone } from '../../lib/send-to-phone'
+
+/** The border shine's cycle in seconds: keep in step with `session-row-glow` in app.css. */
+export const SHINE_CYCLE_S = 1.6
+
+/** A chat that already lives in the phone-chats repo (an imported 📱 chat). */
+function isPhoneChat(cwd: string): boolean {
+  return /[\\/]phone-chats[\\/]?$/.test(cwd)
+}
 
 export function lastMessageIsReply(messages: ChatMessage[] | undefined): boolean {
   const last = messages?.[messages.length - 1]
@@ -98,23 +108,32 @@ export const SessionItem = memo(function SessionItem({
   const rowColors = threadRowStyle(hue, active)
 
   // Self-subscribe to session status fields — avoids parent needing the full sessions map
-  const { isRunning, isSdkActive, isWatching, needsAttention, hasSummary, runningSubagents } =
-    useSessionStore(
-      useShallow((s) => {
-        const sess = s.sessions[info.sessionId]
-        return {
-          isRunning: sess?.status?.state === 'running',
-          isSdkActive: !!sess?.sdkActive,
-          isWatching: !!sess?.isWatching,
-          needsAttention: !!sess?.needsAttention,
-          // A finished reply to review: the thread ends on an assistant message with text, not
-          // on the user's own prompt or a tool call mid-turn.
-          hasSummary: lastMessageIsReply(sess?.messages),
-          // A count, not the record map, so useShallow skips the rows whose tasks didn't change.
-          runningSubagents: sess ? countDotTasks(sess.activeTasks, !!sess.sdkActive) : 0
-        }
-      })
-    )
+  const {
+    isRunning,
+    isSdkActive,
+    isWatching,
+    needsAttention,
+    waitingOnUser,
+    hasSummary,
+    runningSubagents
+  } = useSessionStore(
+    useShallow((s) => {
+      const sess = s.sessions[info.sessionId]
+      return {
+        isRunning: sess?.status?.state === 'running',
+        isSdkActive: !!sess?.sdkActive,
+        isWatching: !!sess?.isWatching,
+        needsAttention: !!sess?.needsAttention,
+        // A question or permission card is up: the agent is waiting on the user, not working.
+        waitingOnUser: (sess?.pendingApprovals.length ?? 0) > 0,
+        // A finished reply to review: the thread ends on an assistant message with text, not
+        // on the user's own prompt or a tool call mid-turn.
+        hasSummary: lastMessageIsReply(sess?.messages),
+        // A count, not the record map, so useShallow skips the rows whose tasks didn't change.
+        runningSubagents: sess ? countDotTasks(sess.activeTasks, !!sess.sdkActive) : 0
+      }
+    })
+  )
   // A recorded entry (EnterWorktree / session.moved / created here), or the session's cwd being a
   // linked worktree per the directory listing (any engine, any layout). The live session's cwd
   // wins over the listing's, which can lag a brand-new session.
@@ -139,9 +158,18 @@ export const SessionItem = memo(function SessionItem({
       }
     })
   )
-  const originHint = originTitle
-    ? `${kind === 'handoff' ? 'continued from' : 'started from'} ${originTitle}`
-    : ''
+  const phoneStatus = useSendToPhone((s) => s.status[info.sessionId])
+  const phoneHint =
+    phoneStatus?.state === 'sending'
+      ? 'sending to phone…'
+      : phoneStatus?.state === 'sent'
+        ? 'sent to phone'
+        : phoneStatus?.state === 'failed'
+          ? 'send to phone failed'
+          : ''
+  const originHint =
+    phoneHint ||
+    (originTitle ? `${kind === 'handoff' ? 'continued from' : 'started from'} ${originTitle}` : '')
   const isMobile = useIsMobile()
   const menu = useContextMenu()
   const [renameValue, setRenameValue] = useState('')
@@ -161,8 +189,15 @@ export const SessionItem = memo(function SessionItem({
     isRunning,
     isSdkActive,
     isWatching,
+    waitingOnUser,
     runningSubagents
   })
+  // The border flashes for something new to read: a finished reply, or a question waiting on
+  // an answer.
+  const shine =
+    dotState === 'attention' &&
+    (waitingOnUser || (hasSummary && !isRunning && runningSubagents === 0))
+  const shinePhase = useClockPhase(shine, SHINE_CYCLE_S)
 
   // Right-side icon overlay is sized to its actual icon count. Each icon ≈20px
   // (icon + gap) tightly wrapped, plus 5px right padding, plus a 40px blur-in
@@ -183,6 +218,8 @@ export const SessionItem = memo(function SessionItem({
       renameRef.current.focus()
       renameRef.current.select()
     }
+    // Only on entering rename mode: a title arriving mid-edit must not wipe what is typed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isRenaming])
 
   const handleRenameKeyDown = (e: React.KeyboardEvent): void => {
@@ -201,7 +238,7 @@ export const SessionItem = memo(function SessionItem({
         data-testid="SessionItem"
         data-id={info.sessionId}
         data-dot-state={dotState}
-        data-shine={dotState === 'attention' && hasSummary && !isRunning && runningSubagents === 0}
+        data-shine={shine}
         onClick={selecting ? onToggleSelected : onClick}
         onDoubleClick={selecting ? undefined : onDoubleClick}
         onContextMenu={menu.open}
@@ -215,7 +252,8 @@ export const SessionItem = memo(function SessionItem({
         style={{
           padding: '0 5px',
           ...(depth > 0 ? { paddingLeft: 5 + depth * 14 } : {}),
-          ...(rowColors as React.CSSProperties)
+          ...(rowColors as React.CSSProperties),
+          ...(shine ? { '--shine-phase': shinePhase } : {})
         }}
         className={`
           group relative flex items-center gap-2.5 h-8 rounded-md text-[13px] cursor-default transition
@@ -304,14 +342,22 @@ export const SessionItem = memo(function SessionItem({
                 'linear-gradient(to right, black calc(100% - 12px), transparent 100%)',
               maskImage: 'linear-gradient(to right, black calc(100% - 12px), transparent 100%)'
             }}
-            title={originHint ? `${info.title} (${originHint})` : info.title}
+            title={
+              phoneStatus?.state === 'failed'
+                ? phoneStatus.error
+                : originHint
+                  ? `${info.title} (${originHint})`
+                  : info.title
+            }
           >
             {info.title}
             {originHint && (
               <span
-                data-testid="SessionItem.originHint"
+                data-testid={phoneHint ? 'SessionItem.phoneHint' : 'SessionItem.originHint'}
                 data-grouped={grouped}
-                className={`ml-1.5 text-[10px] text-text-muted ${grouped ? '' : 'opacity-60'}`}
+                className={`ml-1.5 text-[10px] ${
+                  phoneStatus?.state === 'failed' ? 'text-red-400' : 'text-text-muted'
+                } ${grouped || phoneHint ? '' : 'opacity-60'}`}
               >
                 {originHint}
               </span>
@@ -549,6 +595,19 @@ export const SessionItem = memo(function SessionItem({
               className="w-full text-left px-3 py-1.5 text-[13px] text-text-secondary hover:bg-bg-hover hover:text-text-primary transition-colors cursor-default"
             >
               Add to group
+            </button>
+          )}
+          {!isPhoneChat(info.cwd) && (
+            <button
+              data-testid="SessionItem.sendToPhone"
+              onClick={() => {
+                menu.close()
+                void sendChatToPhone(info.sessionId, info.title)
+              }}
+              disabled={phoneStatus?.state === 'sending'}
+              className="w-full text-left px-3 py-1.5 text-[13px] text-text-secondary hover:bg-bg-hover hover:text-text-primary transition-colors cursor-default"
+            >
+              Send to phone
             </button>
           )}
           {isSdkActive && (

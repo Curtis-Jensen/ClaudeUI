@@ -1,10 +1,12 @@
+import { useEffect } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useSessionStore } from '../../stores/session-store'
 import { useProfile } from '../../lib/profile'
 import { isInsideOrEqual } from '../../../../shared/profile'
 import { countDotTasks } from '../../lib/task-types'
 import { deriveSessionDotState } from './StatusDot'
-import { lastMessageIsReply } from './SessionItem'
+import { lastMessageIsReply, SHINE_CYCLE_S } from './SessionItem'
+import { useClockPhase } from '../../lib/clock-phase'
 
 type Mode = 'chat' | 'code'
 
@@ -13,7 +15,8 @@ const GEAR_PATH =
 
 /** Chat / Code tabs at the top of the sidebar. Each tab shows the same signals its rows do:
  *  a turning gear while any of its threads is working, and the border shine while any has
- *  a finished reply waiting to be read. */
+ *  a finished reply waiting to be read. A hidden thread that gets one is unhidden, so its
+ *  row comes back to be read. */
 export function ModeToggle({
   appMode,
   onSetAppMode,
@@ -26,23 +29,36 @@ export function ModeToggle({
   const chatDir = useProfile((s) => s.chatDir)
   const status = useSessionStore(
     useShallow((s) => {
-      const out = { chatRunning: false, chatShine: false, codeRunning: false, codeShine: false }
+      const out = {
+        chatRunning: false,
+        chatShine: false,
+        codeRunning: false,
+        codeShine: false,
+        hiddenShining: ''
+      }
+      const hidden = new Set(s.hiddenSessionIds)
       for (const [id, sess] of Object.entries(s.sessions)) {
         const runningSubagents = countDotTasks(sess.activeTasks, !!sess.sdkActive)
         const isRunning = sess.status?.state === 'running'
+        const waitingOnUser = sess.pendingApprovals.length > 0
         const dotState = deriveSessionDotState({
           active: id === activeSessionId,
           needsAttention: !!sess.needsAttention,
           isRunning,
           isSdkActive: !!sess.sdkActive,
           isWatching: !!sess.isWatching,
+          waitingOnUser,
           runningSubagents
         })
         const shine =
           dotState === 'attention' &&
-          !isRunning &&
-          runningSubagents === 0 &&
-          lastMessageIsReply(sess.messages)
+          (waitingOnUser ||
+            (!isRunning && runningSubagents === 0 && lastMessageIsReply(sess.messages)))
+        // A hidden thread has no row, so it lights nothing here; the effect below unhides it.
+        if (hidden.has(id)) {
+          if (shine) out.hiddenShining = id
+          continue
+        }
         const mode: Mode =
           chatDir && sess.cwd && isInsideOrEqual(chatDir, sess.cwd) ? 'chat' : 'code'
         if (dotState === 'running') out[`${mode}Running`] = true
@@ -51,6 +67,15 @@ export function ModeToggle({
       return out
     })
   )
+  const unhideSession = useSessionStore((s) => s.unhideSession)
+  // One per render; unhiding it re-runs the selector, which then finds the next one.
+  useEffect(() => {
+    if (status.hiddenShining) unhideSession(status.hiddenShining)
+  }, [status.hiddenShining, unhideSession])
+
+  // One phase per tab, each on the page's clock like the rows, so the tabs and rows glow together.
+  const chatShinePhase = useClockPhase(status.chatShine, SHINE_CYCLE_S)
+  const codeShinePhase = useClockPhase(status.codeShine, SHINE_CYCLE_S)
 
   return (
     <div
@@ -66,6 +91,11 @@ export function ModeToggle({
             key={m}
             data-testid={`Sidebar.mode.${m}`}
             data-shine={status[`${m}Shine`]}
+            style={
+              {
+                '--shine-phase': m === 'chat' ? chatShinePhase : codeShinePhase
+              } as React.CSSProperties
+            }
             aria-label={label}
             title={label}
             onClick={() => onSetAppMode(m)}

@@ -12,10 +12,44 @@ import { hashText, THREAD_COLORS, threadHue } from './thread-theme'
 export type ThreadLook = { hue: number; texture: TextureKind }
 
 /**
+ * New chats take their colors from a shuffled bag, like the 7-bag in Tetris: every color is dealt
+ * once before any comes around again, and a color is never dealt twice in a row across two bags.
+ */
+let colorBag: number[] = []
+let lastDealtHue: number | null = null
+
+function dealColor(): number {
+  if (!colorBag.length) {
+    colorBag = [...THREAD_COLORS]
+    for (let i = colorBag.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1))
+      ;[colorBag[i], colorBag[j]] = [colorBag[j], colorBag[i]]
+    }
+    // The bag is dealt from the end, so keep the last color of the previous bag from repeating.
+    if (colorBag[colorBag.length - 1] === lastDealtHue) {
+      ;[colorBag[0], colorBag[colorBag.length - 1]] = [colorBag[colorBag.length - 1], colorBag[0]]
+    }
+  }
+  lastDealtHue = colorBag.pop() as number
+  return lastDealtHue
+}
+
+/**
+ * A fresh chat id whose hashed color is the next one from the bag. The color is still read from
+ * the id (nothing to save); ids are tried until one lands on it, about one in nineteen does.
+ */
+function idWithDealtColor(): string {
+  const wanted = dealColor()
+  let id = uuid()
+  for (let tries = 0; tries < 2000 && threadHue(id) !== wanted; tries++) id = uuid()
+  return id
+}
+
+/**
  * The id the next new chat will be created with. The welcome screen is colored from it, so the
  * chat keeps that color when a project is picked; each chat that takes it gets a fresh one next.
  */
-let upcomingChatId = uuid()
+let upcomingChatId = idWithDealtColor()
 
 export function peekUpcomingChatId(): string {
   return upcomingChatId
@@ -23,7 +57,7 @@ export function peekUpcomingChatId(): string {
 
 export function takeUpcomingChatId(): string {
   const taken = upcomingChatId
-  upcomingChatId = uuid()
+  upcomingChatId = idWithDealtColor()
   return taken
 }
 

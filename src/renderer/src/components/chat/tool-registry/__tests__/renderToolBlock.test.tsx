@@ -245,14 +245,14 @@ describe('renderToolBlock dispatch (via MessageBubble)', () => {
       expect(screen.queryByTestId('ToolCallBlock')).not.toBeInTheDocument()
     })
 
-    it('mcp__claude-ui__render_mermaid → nothing: only code edits are shown (hidden-shell.ts)', () => {
+    it('mcp__claude-ui__render_mermaid → ToolCallBlock: diagrams show (hidden-shell.ts)', () => {
       renderMsg('mcp__claude-ui__render_mermaid', { source: 'graph TD; A-->B' })
-      expect(screen.queryByTestId('ToolCallBlock')).not.toBeInTheDocument()
+      expect(screen.getByTestId('ToolCallBlock')).toBeInTheDocument()
     })
 
-    it('mcp__claude-ui-mockup__create_mockup → nothing: only code edits are shown (hidden-shell.ts)', () => {
+    it('mcp__claude-ui-mockup__create_mockup → ToolCallBlock: mockups show (hidden-shell.ts)', () => {
       renderMsg('mcp__claude-ui-mockup__create_mockup', { title: 'test' })
-      expect(screen.queryByTestId('ToolCallBlock')).not.toBeInTheDocument()
+      expect(screen.getByTestId('ToolCallBlock')).toBeInTheDocument()
     })
 
     it('unknown tool → nothing: only code edits are shown (hidden-shell.ts)', () => {

@@ -337,71 +337,77 @@ export const MessageBubble = memo(function MessageBubble({
         data-id={message.id}
         className="group/msg flex flex-col items-end gap-1 animate-fade-in"
       >
-        <div
-          className="max-w-[85%] bg-[var(--bubble-user,color-mix(in_srgb,var(--thread-color)_65%,var(--color-bg-primary)))] rounded-2xl rounded-br-none px-4 py-2.5 text-[13px] text-black leading-[1.6]"
-          data-markdown-source={userMarkdown || undefined}
-        >
-          {message.hostInstruction && (
-            <div data-testid="MessageBubble.hostLabel" className="text-[11px] text-text-muted mb-1">
-              Sent by ClaudeUI for you
-            </div>
-          )}
-          {hasAttachments && (
-            <div className="flex gap-2 flex-wrap mb-2">
-              {imageBlocks.map((block, i) => (
-                <button
-                  key={`img-${i}`}
-                  type="button"
-                  data-testid="MessageBubble.imageThumb"
-                  data-id={String(i)}
-                  disabled={!galleryEnabled}
-                  onClick={() => openAttachment(message.id, i)}
-                  aria-label={
-                    block.fileName ? `View image ${block.fileName}` : 'View attached image'
-                  }
-                  title={block.fileName}
-                  className={`block rounded-lg leading-none ${
-                    galleryEnabled ? 'cursor-zoom-in' : 'cursor-default'
-                  }`}
-                >
-                  <BlobImage
-                    blobId={block.blobId}
-                    mediaType={block.mediaType}
-                    alt={block.fileName || 'Attached'}
-                    className="max-w-[200px] max-h-[200px] rounded-lg object-contain"
-                    placeholderSize={120}
-                  />
-                </button>
-              ))}
-              {docBlocks.map((block, i) => (
-                <div
-                  key={`doc-${i}`}
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border bg-bg-hover"
-                >
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                    className="text-red-400 shrink-0"
+        <div className="flex items-end justify-end gap-2 max-w-full">
+          <MessageTime timestamp={message.timestamp} />
+          <div
+            className="max-w-[85%] bg-[var(--bubble-user,color-mix(in_srgb,var(--thread-color)_65%,var(--color-bg-primary)))] rounded-2xl rounded-br-none px-4 py-2.5 text-[13px] text-black leading-[1.6]"
+            data-markdown-source={userMarkdown || undefined}
+          >
+            {message.hostInstruction && (
+              <div
+                data-testid="MessageBubble.hostLabel"
+                className="text-[11px] text-text-muted mb-1"
+              >
+                Sent by ClaudeUI for you
+              </div>
+            )}
+            {hasAttachments && (
+              <div className="flex gap-2 flex-wrap mb-2">
+                {imageBlocks.map((block, i) => (
+                  <button
+                    key={`img-${i}`}
+                    type="button"
+                    data-testid="MessageBubble.imageThumb"
+                    data-id={String(i)}
+                    disabled={!galleryEnabled}
+                    onClick={() => openAttachment(message.id, i)}
+                    aria-label={
+                      block.fileName ? `View image ${block.fileName}` : 'View attached image'
+                    }
+                    title={block.fileName}
+                    className={`block rounded-lg leading-none ${
+                      galleryEnabled ? 'cursor-zoom-in' : 'cursor-default'
+                    }`}
                   >
-                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                    <polyline points="14 2 14 8 20 8" />
-                  </svg>
-                  <span className="text-[11px] text-text-secondary">
-                    {block.fileName || 'Document'}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-          {textBlocks.map((block, i) => (
-            <span key={i} className="whitespace-pre-wrap">
-              {block.text}
-            </span>
-          ))}
+                    <BlobImage
+                      blobId={block.blobId}
+                      mediaType={block.mediaType}
+                      alt={block.fileName || 'Attached'}
+                      className="max-w-[200px] max-h-[200px] rounded-lg object-contain"
+                      placeholderSize={120}
+                    />
+                  </button>
+                ))}
+                {docBlocks.map((block, i) => (
+                  <div
+                    key={`doc-${i}`}
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border bg-bg-hover"
+                  >
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.5"
+                      className="text-red-400 shrink-0"
+                    >
+                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                      <polyline points="14 2 14 8 20 8" />
+                    </svg>
+                    <span className="text-[11px] text-text-secondary">
+                      {block.fileName || 'Document'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {textBlocks.map((block, i) => (
+              <span key={i} className="whitespace-pre-wrap">
+                {block.text}
+              </span>
+            ))}
+          </div>
         </div>
         {/* Edit: hidden until hover. Opens a branch from the reply before this message,
             with the text back in the composer to change and send. Only offered where
@@ -572,7 +578,15 @@ export const MessageBubble = memo(function MessageBubble({
             )
           }
           if (item.kind === 'other') {
-            return <ContentBlockView key={item.index} block={item.block} />
+            // The time sits beside the message's first text bubble only.
+            const firstText = items.find((it) => it.kind === 'other' && it.block.type === 'text')
+            return (
+              <ContentBlockView
+                key={item.index}
+                block={item.block}
+                timestamp={item === firstText ? message.timestamp : undefined}
+              />
+            )
           }
           // Single tool call — render directly
           if (item.blocks.length === 1) {
@@ -659,22 +673,41 @@ export const MessageBubble = memo(function MessageBubble({
   )
 })
 
+/** The send time in the usual grey, set beside a message bubble. */
+function MessageTime({ timestamp }: { timestamp?: number }): React.JSX.Element | null {
+  if (!timestamp) return null
+  const text = new Date(timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  return (
+    <span
+      data-testid="MessageBubble.time"
+      className="shrink-0 text-[10px] text-text-muted leading-none pb-1 select-none opacity-0 group-hover/msg:opacity-100 transition-opacity"
+    >
+      {text}
+    </span>
+  )
+}
+
 const ContentBlockView = memo(function ContentBlockView({
-  block
+  block,
+  timestamp
 }: {
   block: ContentBlock
+  timestamp?: number
 }): React.JSX.Element | null {
   if (block.type === 'text' && block.text) {
     // The model ends a reply with a hidden mood tag for the corner face.
     const shown = stripMoodTag(block.text)
     if (!shown) return null
     return (
-      <div
-        className="self-start max-w-[92%] bg-[var(--bubble-assistant,black)] rounded-2xl rounded-bl-none px-4 py-2.5 text-[13px] text-[var(--bubble-assistant-text,var(--thread-color))] leading-[1.6]"
-        data-markdown-source={shown}
-        data-speech-text
-      >
-        <MarkdownRenderer content={shown} />
+      <div className="self-start flex items-end gap-2 max-w-full">
+        <div
+          className="max-w-[92%] bg-[var(--bubble-assistant,black)] rounded-2xl rounded-bl-none px-4 py-2.5 text-[13px] text-[var(--bubble-assistant-text,var(--thread-color))] leading-[1.6]"
+          data-markdown-source={shown}
+          data-speech-text
+        >
+          <MarkdownRenderer content={shown} />
+        </div>
+        <MessageTime timestamp={timestamp} />
       </div>
     )
   }

@@ -106,6 +106,7 @@ describe('InputBox FC — WS8 behaviors', () => {
     ])
     app.bridge.ipcMain.handle('session:scan-custom-commands', () => [])
     app.bridge.ipcMain.handle('file:list-dir', () => [])
+    app.bridge.ipcMain.handle('session:cloud-send', () => false)
 
     useSessionStore.setState({
       activeSessionId: null,

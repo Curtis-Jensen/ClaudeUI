@@ -3,6 +3,9 @@ import type {
   ApprovalDecision,
   AttachmentUpload,
   ClaudeAPI,
+  DevServerControlAction,
+  DevServerControlStatus,
+  DevServerStatus,
   LoadSessionHistoryOptions,
   PermissionSuggestion,
   ProxySettings,
@@ -352,6 +355,12 @@ const api: ClaudeAPI = {
   watchSession: (routingId: string, sessionId: string, projectKey: string, cwd?: string) =>
     ipcRenderer.invoke('session:watch-session', routingId, sessionId, projectKey, cwd),
   unwatchSession: (routingId: string) => ipcRenderer.invoke('session:unwatch-session', routingId),
+  /** Send into an imported phone chat's cloud session; false when the chat is not one. */
+  sendCloudMessage: (routingId: string, text: string, attachmentCount?: number): Promise<boolean> =>
+    ipcRenderer.invoke('session:cloud-send', routingId, text, attachmentCount),
+  /** Move a chat to the phone (handoff note + new cloud chat). */
+  sendToPhone: (title: string, conversationText: string) =>
+    ipcRenderer.invoke('session:send-to-phone', title, conversationText),
   // Terminal (PTY) operations
   createTerminal: (cwd: string, index?: number) =>
     ipcRenderer.invoke('terminal:create', cwd, index),
@@ -805,6 +814,11 @@ const api: ClaudeAPI = {
   refreshPrices: () => unwrap<{ count: number; refreshedAt: number }>('usage:refresh-prices'),
   getUsagePace: () => unwrap<UsagePaceData>('usage-pace:get'),
   checkUsagePace: () => unwrap<UsagePaceData>('usage-pace:check'),
+  getDevServerStatus: () => unwrap<DevServerStatus>('dev-server:status'),
+  getDevServerControlStatus: () =>
+    unwrap<DevServerControlStatus | null>('dev-server:control-status'),
+  controlDevServer: (action: DevServerControlAction) =>
+    unwrap<DevServerControlStatus | null>('dev-server:control', action),
   getVideoEditStatus: () => unwrap<VideoEditStatus | null>('video-edit:status'),
 
   // Mockup preview

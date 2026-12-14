@@ -245,6 +245,10 @@ function buildTestApi(bridge: TestIpcBridge): ClaudeAPI {
     watchSession: (routingId, sessionId, projectKey, cwd) =>
       ipcRenderer.invoke('session:watch-session', routingId, sessionId, projectKey, cwd),
     unwatchSession: (routingId) => ipcRenderer.invoke('session:unwatch-session', routingId),
+    sendCloudMessage: (routingId, text, attachmentCount) =>
+      ipcRenderer.invoke('session:cloud-send', routingId, text, attachmentCount),
+    sendToPhone: (title, conversationText) =>
+      ipcRenderer.invoke('session:send-to-phone', title, conversationText),
 
     // Terminal
     createTerminal: (cwd, index) => ipcRenderer.invoke('terminal:create', cwd, index),
@@ -331,8 +335,18 @@ function buildTestApi(bridge: TestIpcBridge): ClaudeAPI {
     fetchBlockUsage: () => ipcRenderer.invoke('usage:fetch-block'),
     setUsageAccountFilter: async () => {},
     refreshPrices: async () => ({ count: 0, refreshedAt: Date.now() }),
-    getUsagePace: async () => ({ weekRows: [] }),
-    checkUsagePace: async () => ({ weekRows: [] }),
+    getUsagePace: async () => ({ weekRows: [], fiveRows: [] }),
+    checkUsagePace: async () => ({ weekRows: [], fiveRows: [] }),
+    getDevServerStatus: async () => ({
+      name: 'CRM',
+      url: 'http://localhost:9038',
+      phase: 'disabled',
+      done: 0,
+      total: 0,
+      failed: 0
+    }),
+    getDevServerControlStatus: async () => null,
+    controlDevServer: async () => null,
     getVideoEditStatus: async () => null,
     fetchAccountLimits: (refresh) => ipcRenderer.invoke('usage:limits', refresh ?? false),
     fetchUsageWindows: (query) => ipcRenderer.invoke('usage:windows', query ?? {}),

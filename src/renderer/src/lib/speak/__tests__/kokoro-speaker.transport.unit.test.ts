@@ -161,4 +161,29 @@ describe('seekable speech', () => {
     await expect(done).resolves.toBe(true)
     expect(speaker.getSpeakingKey()).toBeNull()
   })
+
+  it("stopping one message's play button still reads the reply queued behind it", async () => {
+    const first = speaker.speakMessage(TEXT, 'm1')
+    const queued = speaker.enqueueSpeech('The closing summary.', { key: 'm2' })
+    await flush()
+    expect(speaker.getSpeakingKey()).toBe('m1')
+
+    speaker.stopCurrentSpeech()
+    await expect(first).resolves.toBe(true)
+    await flush()
+    expect(sources[0].stopped).toBe(true)
+    expect(speaker.getSpeakingKey()).toBe('m2')
+    sources.at(-1)?.finish()
+    await expect(queued).resolves.toBe(true)
+  })
+
+  it('stopping everything still drops the queue', async () => {
+    void speaker.speakMessage(TEXT, 'm1')
+    const queued = speaker.enqueueSpeech('The closing summary.', { key: 'm2' })
+    await flush()
+    speaker.stopSpeaking()
+    await expect(queued).resolves.toBe(true)
+    expect(speaker.getSpeakingKey()).toBeNull()
+    expect(sources).toHaveLength(1)
+  })
 })

@@ -62,6 +62,7 @@ import {
   spawnAnnouncement
 } from '../../../lib/session-effort'
 import { useSlashMenu } from '../../../hooks/useSlashMenu'
+import { ipcErrorMessage } from '../../../utils/ipc-error'
 import { mergeSlashCommands } from '../SlashCommandMenu'
 import { useFileMention } from '../../../hooks/useFileMention'
 import { useIsMobile } from '../../../hooks/useIsMobile'
@@ -791,6 +792,10 @@ export function InputBox(): React.JSX.Element {
     async (prompt: string, attachments?: AttachmentUpload[]) => {
       if (!activeSessionId) return
       if (!sdkActive) {
+        // An imported phone chat: the message goes to its cloud session, and the
+        // reply comes back through the transcript. Nothing spawns here.
+        if (await window.api.sendCloudMessage(activeSessionId, prompt, attachments?.length ?? 0))
+          return
         // The host seeds its own transcript the moment the engine spawns; a client
         // read still in flight would then lose the race and show only this turn.
         await awaitReloadBeforeSpawn(activeSessionId)
@@ -1208,7 +1213,7 @@ export function InputBox(): React.JSX.Element {
         } catch (err) {
           useSessionStore
             .getState()
-            .addError(resolveRekeyed(sessionId), `Failed to send message: ${err}`)
+            .addError(resolveRekeyed(sessionId), `Failed to send message: ${ipcErrorMessage(err)}`)
           return
         }
         // The engine can report its stable session id WHILE the send is in

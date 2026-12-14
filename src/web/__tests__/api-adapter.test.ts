@@ -808,6 +808,9 @@ const WIRED: ReadonlyArray<{ method: string; channel: string; args: readonly unk
   { method: 'refreshPrices', channel: 'usage:refresh-prices', args: [] },
   { method: 'getUsagePace', channel: 'usage-pace:get', args: [] },
   { method: 'checkUsagePace', channel: 'usage-pace:check', args: [] },
+  { method: 'getDevServerStatus', channel: 'dev-server:status', args: [] },
+  { method: 'getDevServerControlStatus', channel: 'dev-server:control-status', args: [] },
+  { method: 'controlDevServer', channel: 'dev-server:control', args: ['restart'] },
   { method: 'getVideoEditStatus', channel: 'video-edit:status', args: [] },
 
   // The OpenRouter tab: safeHandler-wrapped `config` queries, so `unwrap`.
@@ -971,7 +974,11 @@ const NOT_ON_THE_WIRE: Readonly<Record<string, string>> = {
   reloadPlugin: NO_REMOTE_CHANNEL,
   getPluginViews: NO_REMOTE_CHANNEL,
   getPluginPreloadPath: NO_REMOTE_CHANNEL,
-  onPluginViewsChanged: NO_REMOTE_CHANNEL
+  onPluginViewsChanged: NO_REMOTE_CHANNEL,
+  sendCloudMessage:
+    'no remote registration: phone chats send to their cloud session from the desktop only, so a web client answers "not a phone chat"',
+  sendToPhone:
+    'no remote registration: moving a chat to the phone runs git and claude --cloud on the desktop only'
 }
 
 describe('web api-adapter — the local surface is an explicit list', () => {

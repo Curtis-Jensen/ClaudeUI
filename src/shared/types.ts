@@ -2179,6 +2179,19 @@ interface SessionAPI {
     cwd?: string
   ): Promise<void>
   unwatchSession(routingId: string): Promise<void>
+  /**
+   * Send into the cloud session an imported phone chat came from (no local engine
+   * spawns). Resolves false when `routingId` is not such a chat.
+   */
+  sendCloudMessage(routingId: string, text: string, attachmentCount?: number): Promise<boolean>
+  /**
+   * Move a chat to the phone: a handoff note from `conversationText` is pushed to
+   * the phone-chats repo and a new cloud chat that reads it is started.
+   */
+  sendToPhone(
+    title: string,
+    conversationText: string
+  ): Promise<{ sessionId: string; noteFile: string }>
   loadSettings(): Promise<Record<string, unknown>>
   saveSettings(settings: Record<string, unknown>): Promise<void>
   loadSessionConfig(): Promise<UISessionConfig>
@@ -2810,6 +2823,12 @@ interface AccountAPI {
   getUsagePace(): Promise<UsagePaceData>
   /** Take a fresh weekly usage reading, log it, and return the refreshed pace data. */
   checkUsagePace(): Promise<UsagePaceData>
+  /** Readiness of the local Vite dev server; asking keeps the watch running. */
+  getDevServerStatus(): Promise<DevServerStatus>
+  /** Whether the CRM dev server is running, via crm-dev.sh; null without the script. */
+  getDevServerControlStatus(): Promise<DevServerControlStatus | null>
+  /** Start, stop or restart the CRM dev server; returns the state afterwards. */
+  controlDevServer(action: DevServerControlAction): Promise<DevServerControlStatus | null>
   /** The current vedit video edit, or null when none is running or just finished. */
   getVideoEditStatus(): Promise<VideoEditStatus | null>
   /**
@@ -4344,12 +4363,50 @@ export interface UsagePaceRow {
   elapsedPct: number
   /** Where the week lands at this rate, as a percent of the weekly limit. */
   projected: number
+  /** The 5-hour window's percent used at the same reading; absent on rows logged before it was recorded. */
+  fiveHourPercent?: number
+  /** When that 5-hour window resets, ISO8601. */
+  fiveHourResetsAt?: string
 }
 
 export interface UsagePaceData {
   /** Rows of the week in progress, oldest first. */
   weekRows: UsagePaceRow[]
+  /**
+   * Readings of the open 5-hour window, oldest first. Same shape as `weekRows`, but
+   * `elapsedPct` and `projected` are measured against the 5-hour window. Empty when the
+   * account reports no 5-hour window or the last one has already reset.
+   */
+  fiveRows: UsagePaceRow[]
 }
+
+/** Readiness of a local Vite dev server (core/services/dev-server-watch.ts). */
+export interface DevServerStatus {
+  /** Display name from settings, e.g. "CRM". */
+  name: string
+  url: string
+  /**
+   * off: nothing answers. starting: listening, entry not served yet. compiling: crawling
+   * the module graph. ready: every module compiled. disabled: turned off in settings.
+   */
+  phase: 'off' | 'starting' | 'compiling' | 'ready' | 'disabled'
+  /** Modules compiled so far, and found so far (grows as imports are discovered). */
+  done: number
+  total: number
+  failed: number
+  /** When the wait began, epoch ms. Absent while off. */
+  startedAt?: number
+  finishedAt?: number
+}
+
+/** The CRM dev server as `crm-dev.sh status` reports it (core/services/dev-server-control.ts). */
+export interface DevServerControlStatus {
+  state: 'running' | 'starting' | 'stopped'
+  /** The checkout it runs (or last ran) from. */
+  dir?: string
+}
+
+export type DevServerControlAction = 'start' | 'stop' | 'restart'
 
 /** One card on the Artifacts page (main/services/artifact-gallery.ts). */
 export interface ArtifactGalleryItem {

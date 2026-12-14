@@ -131,6 +131,8 @@ import { listAgentTypesChecked } from '../services/agent-type-catalog'
 import { ENGINE_META } from '../../shared/engine-meta'
 import { refreshPrices } from '../services/opencode-pricing'
 import { readUsagePace, recordUsagePace } from '../services/usage-pace'
+import { getDevServerStatus } from '../services/dev-server-watch'
+import { controlDevServer, getDevServerControlStatus } from '../services/dev-server-control'
 import { getVideoEditStatus } from '../services/video-edit-watch'
 import { usageFetcher } from '../services/usage-fetcher'
 import { socks5Connect } from '../services/socks-bridge'
@@ -143,6 +145,7 @@ import {
   hasPromptBreakingChar
 } from '../../shared/judge-guidance'
 import type {
+  DevServerControlAction,
   EngineConfig,
   EngineId,
   VendorConfig,
@@ -995,6 +998,31 @@ export function configCommands(
       capability: 'config',
       kind: 'command',
       handler: safeHandler(async () => recordUsagePace(await usageFetcher.fetch()))
+    },
+    // The local Vite dev server's readiness bar (sidebar card).
+    {
+      channel: 'dev-server:status',
+      capability: 'config',
+      kind: 'query',
+      handler: safeHandler(async () => getDevServerStatus())
+    },
+    // The sidebar card's Start / Stop / Restart buttons for the CRM dev server.
+    {
+      channel: 'dev-server:control-status',
+      capability: 'config',
+      kind: 'query',
+      handler: safeHandler(async () => getDevServerControlStatus())
+    },
+    {
+      channel: 'dev-server:control',
+      capability: 'config',
+      kind: 'command',
+      handler: safeHandler(async (action: DevServerControlAction) => {
+        if (action !== 'start' && action !== 'stop' && action !== 'restart') {
+          throw new Error(`Unknown dev server action: ${String(action)}`)
+        }
+        return controlDevServer(action)
+      })
     },
     // The video edit progress bar (sidebar card).
     {

@@ -36,6 +36,7 @@
 import { registerSessionIpc } from '../ipc/session.ipc'
 import { registerTerminalIpc } from '../ipc/terminal.ipc'
 import { registerAutomationIpc } from '../ipc/automation.ipc'
+import { setDevServerNotifier } from '../services/dev-server-watch'
 import { registerWebauthnIpc } from '../ipc/webauthn.ipc'
 import { registerAuthcfgIpc } from '../ipc/authcfg.ipc'
 import { registerRemoteViewIpc } from '../ipc/remote-view-commands'
@@ -526,6 +527,7 @@ export function startCoreServices(options: CoreServicesOptions): CoreServices {
   registerTerminalIpc()
 
   const automationManager = registerAutomationIpc(notifier)
+  setDevServerNotifier(notifier)
 
   // ── Remote access server ───────────────────────────────────────────
   const remoteDispatcher = new RemoteDispatcher()

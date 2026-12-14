@@ -512,6 +512,11 @@ export function createWebSocketApi(connection: RemoteConnection): ClaudeAPI {
       ) as Promise<void>,
     unwatchSession: (routingId) =>
       connection.invoke('session:unwatch-session', routingId) as Promise<void>,
+    // Phone chats are sent from the desktop only; a remote client sends as usual.
+    sendCloudMessage: async () => false,
+    sendToPhone: async () => {
+      throw new Error('Send to phone is only available in the desktop app.')
+    },
 
     // Terminal (SyncCore phase 2 — ADR-052). Reachable over remote behind three
     // server-side gates: the desktop opt-in toggle, a stepped-up `shell` grant,
@@ -1202,6 +1207,9 @@ export function createWebSocketApi(connection: RemoteConnection): ClaudeAPI {
 
     getUsagePace: () => unwrap('usage-pace:get'),
     checkUsagePace: () => unwrap('usage-pace:check'),
+    getDevServerStatus: () => unwrap('dev-server:status'),
+    getDevServerControlStatus: () => unwrap('dev-server:control-status'),
+    controlDevServer: (action) => unwrap('dev-server:control', action),
     getVideoEditStatus: () => unwrap('video-edit:status')
   }
 

@@ -41,6 +41,7 @@ import {
   claudeLimitWindows,
   fetchClaudeUsage,
   parseUsageResponse,
+  readCredentialsFile,
   type ClaudeUsageError,
   type CredentialsFile,
   type OAuthCredentials
@@ -1481,6 +1482,20 @@ export class UsageFetcher {
   private credentialsPath(): string {
     const dir = getSecurestorageEnv()?.dir
     return dir ? join(dir, '.credentials.json') : CREDENTIALS_PATH
+  }
+
+  /**
+   * The active account's OAuth access token, from the same file or Keychain
+   * item the usage call reads, or null when there is none or it has expired.
+   * Never refreshes: a stale token just means the caller tries again later,
+   * after the app's own refresh has run.
+   */
+  async activeAccessToken(): Promise<string | null> {
+    const creds =
+      (await readCredentialsFile(this.credentialsPath())) ?? (await this.readKeychainCredentials())
+    if (!creds?.accessToken) return null
+    if (creds.expiresAt && creds.expiresAt <= Date.now()) return null
+    return creds.accessToken
   }
 
   /**

@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { v4 as uuid } from 'uuid'
 import { useSessionStore } from '../../stores/session-store'
+import { patchLocalSession } from '../../stores/replica'
 import { useArchivedChats, useArchivedChatsRefresh } from '../../lib/archived-chats'
 import { useAppMode, useProfile, useProfileRefresh } from '../../lib/profile'
 import { expandDir, toggleDirExpanded, useExpandedDirs } from '../../lib/expanded-dirs'
@@ -41,6 +42,16 @@ const TITLE_REPAIR_CWD = '/Users/curtisjensen/Tools/claudeui-trial/src'
 
 /** Set once a repair thread has been started, so a failing one cannot start another. */
 let repairThreadStarted = false
+
+/** The temporary title shown (and saved with the other session settings) while naming runs. */
+const TITLE_PLACEHOLDER = 'generating...'
+
+/**
+ * Threads whose title is being generated right now. The placeholder is saved to disk, so
+ * one left by a reload or restart mid-generation outlives its job; a placeholder on a
+ * thread NOT in this set is stale and gets cleared and re-run.
+ */
+const titlesInFlight = new Set<string>()
 
 function titleRepairPrompt(sessionId: string, elapsedMs: number): string {
   return [
@@ -331,7 +342,8 @@ export function Sidebar({
       )
       if (!conversationText) return
       // Show a temporary "generating..." title
-      setCustomTitle(sessionId, 'generating...')
+      titlesInFlight.add(sessionId)
+      setCustomTitle(sessionId, TITLE_PLACEHOLDER)
       const startedAt = Date.now()
       try {
         // Backstop: if main never answers (IPC lost, cli.js stuck) or answers with
@@ -405,6 +417,8 @@ export function Sidebar({
           `Auto-generate title failed for ${sessionId} after ${Date.now() - startedAt}ms: ${err}`
         )
         setCustomTitle(sessionId, '') // clear stuck "generating..." title
+      } finally {
+        titlesInFlight.delete(sessionId)
       }
     },
     [setCustomTitle, applyTitle, createNewSession]
@@ -424,7 +438,22 @@ export function Sidebar({
     for (const [id, sess] of Object.entries(useSessionStore.getState().sessions)) {
       userCounts.set(id, countUsers(sess.messages))
     }
+    // A "generating..." title with no job behind it was left by a reload or restart in
+    // the middle of naming (the placeholder is saved to disk). Clear it and name the
+    // thread again, once per thread per app run.
+    const healed = new Set<string>()
+    const healStalePlaceholders = (customTitles: Record<string, string>): void => {
+      for (const [id, title] of Object.entries(customTitles)) {
+        if (title !== TITLE_PLACEHOLDER || titlesInFlight.has(id) || healed.has(id)) continue
+        healed.add(id)
+        window.api.logError('AutoName', `stale "${TITLE_PLACEHOLDER}" on ${id}, naming it again`)
+        useSessionStore.getState().setCustomTitle(id, '')
+        void handleRenameRef.current(id, '')
+      }
+    }
+    healStalePlaceholders(useSessionStore.getState().customTitles)
     return useSessionStore.subscribe((state) => {
+      healStalePlaceholders(state.customTitles)
       for (const [id, sess] of Object.entries(state.sessions)) {
         const now = countUsers(sess.messages)
         if (now === 1 && !autoNamedRef.current.has(id))
@@ -573,6 +602,10 @@ export function Sidebar({
     // counts as resident too: it opens on its loading view and the load lands in it.
     const inMemory = useSessionStore.getState().sessions[routingId]
     if (opensResident(inMemory) || isTranscriptLoadInFlight(routingId)) {
+      // Opened before the listing knew its folder (an imported phone chat clicked
+      // before the import fixed its transcript): take the folder now, or its input
+      // box stays off until the app restarts.
+      if (inMemory && !inMemory.cwd && info.cwd) patchLocalSession(routingId, { cwd: info.cwd })
       switchSession(routingId)
       if (isMobile && onToggleCollapse) onToggleCollapse()
       return
@@ -908,15 +941,14 @@ export function Sidebar({
     inProfile
   ])
 
-  // A project hidden whole, or with every chat hidden, has no row to right-click: the Projects
-  // header's menu is how those come back.
+  // Anything hidden at all (a whole project, or even one chat): the Projects header's "Hidden"
+  // button is how it all comes back at once.
   const hasHiddenProjects = useMemo(
     () =>
       augmentedDirs.some(
         (group) =>
           hiddenProjectSet.has(group.projectKey) ||
-          (group.sessions.length > 0 &&
-            group.sessions.every((s) => hiddenSessionSet.has(s.sessionId)))
+          group.sessions.some((s) => hiddenSessionSet.has(s.sessionId))
       ),
     [augmentedDirs, hiddenProjectSet, hiddenSessionSet]
   )
@@ -939,10 +971,13 @@ export function Sidebar({
         group.sessions
           .map((s) => s.sessionId)
           .filter(
-            (id) => revealedHidden.has(group.projectKey || group.cwd) || !hiddenSessionSet.has(id)
+            (id) =>
+              showHiddenProjects ||
+              revealedHidden.has(group.projectKey || group.cwd) ||
+              !hiddenSessionSet.has(id)
           )
       ),
-    [augmentedDirs, revealedHidden, hiddenSessionSet]
+    [augmentedDirs, revealedHidden, showHiddenProjects, hiddenSessionSet]
   )
   const selectedHiddenCount = useMemo(
     () => [...selectedIds].filter((id) => hiddenSessionSet.has(id)).length,

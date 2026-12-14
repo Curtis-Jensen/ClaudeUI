@@ -432,6 +432,8 @@ describe('InputBox FC — rendered', () => {
   /** What `session:get-engine-models` answers — the FC's mount fetch REPLACES
    *  `availableModels` with it, so a test that needs Claude rows sets both. */
   let fcClaudeModels: ModelInfo[] = []
+  /** What `session:cloud-send` answers: is the active chat an imported phone chat? */
+  let fcCloudChat = false
 
   let app: Awaited<ReturnType<typeof import('@test/helpers/boot-test-app').bootTestApp>>
 
@@ -459,6 +461,11 @@ describe('InputBox FC — rendered', () => {
     app.bridge.ipcMain.handle('session:interrupt', (_e: unknown, ...args: unknown[]) => {
       record('session:interrupt', ...args)
       return null
+    })
+    fcCloudChat = false
+    app.bridge.ipcMain.handle('session:cloud-send', (_e: unknown, ...args: unknown[]) => {
+      record('session:cloud-send', ...args)
+      return fcCloudChat
     })
     app.bridge.ipcMain.handle('session:ask-side-question', (_e: unknown, ...args: unknown[]) => {
       record('session:ask-side-question', ...args)
@@ -1048,6 +1055,38 @@ describe('InputBox FC — rendered', () => {
     expect(useSessionStore.getState().sessions[FC_ROUTE].sdkActive).toBe(true)
   })
 
+  it('onSend in an imported phone chat: sends to the cloud session and spawns nothing', async () => {
+    fcCloudChat = true
+    useSessionStore.getState().setDraftText('hello phone')
+    renderFC()
+
+    await viewProps.onSend()
+
+    expect(ipcCalls['session:cloud-send']).toEqual([[FC_ROUTE, 'hello phone', 0]])
+    expect(ipcCalls['session:create']).toBeUndefined()
+    expect(ipcCalls['session:send']).toBeUndefined()
+    expect(useSessionStore.getState().sessions[FC_ROUTE].sdkActive).toBe(false)
+    expect(useSessionStore.getState().sessions[FC_ROUTE].draftText).toBe('')
+  })
+
+  it('onSend in a phone chat that fails: shows the reason and keeps the draft', async () => {
+    app.bridge.ipcMain.removeHandler('session:cloud-send')
+    app.bridge.ipcMain.handle('session:cloud-send', () => {
+      throw new Error('The message did not reach the phone chat: claude.ai answered 500.')
+    })
+    useSessionStore.getState().setDraftText('hello phone')
+    renderFC()
+
+    await viewProps.onSend()
+
+    const session = useSessionStore.getState().sessions[FC_ROUTE]
+    expect(session.draftText).toBe('hello phone')
+    expect(ipcCalls['session:create']).toBeUndefined()
+    expect(session.errors).toEqual([
+      'Failed to send message: The message did not reach the phone chat: claude.ai answered 500.'
+    ])
+  })
+
   // ADR-087 §2: a snapshot that did not carry this transcript leaves an EMPTY,
   // evicted entry that is still an existing conversation. The resume decision used
   // to be `messages.length > 0`, so a prompt sent before the disk reload landed (or
@@ -1543,7 +1582,8 @@ describe('InputBox FC — rendered', () => {
     renderFC()
 
     expect(viewProps.engineLocked).toBe(false)
-    expect(viewProps.showEnginePicker).toBe(true)
+    // The engine picker is hidden in this fork; the pending engine still applies.
+    expect(viewProps.showEnginePicker).toBe(false)
     expect(viewProps.selectedEngineId).toBe('claude')
 
     act(() => {
