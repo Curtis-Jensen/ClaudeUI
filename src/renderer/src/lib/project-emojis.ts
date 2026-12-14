@@ -141,7 +141,9 @@ export function requestProjectEmoji(
   queue = queue.then(async () => {
     let title = ''
     try {
-      title = (await window.api.generateTitle(text)) ?? ''
+      const answer: unknown = await window.api.generateTitle(text)
+      // A host that answers with something other than text (an older server, a stub) gives no title.
+      title = typeof answer === 'string' ? answer : ''
     } catch (err) {
       window.api?.logError('ProjectEmoji', `model failed for ${key}: ${err}`)
     }

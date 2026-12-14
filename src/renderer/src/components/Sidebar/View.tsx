@@ -666,10 +666,10 @@ export function SidebarView(props: SidebarViewProps): React.JSX.Element {
       </div>
 
       {/* Local dev server readiness bar (desktop only: it watches this machine's localhost) */}
-      {window.api.platform !== 'web' && <DevServerCard />}
+      {window.api?.platform !== 'web' && <DevServerCard />}
 
       {/* Video edit progress bar (desktop only: it reads this machine's vedit files) */}
-      {window.api.platform !== 'web' && <VideoEditCard />}
+      {window.api?.platform !== 'web' && <VideoEditCard />}
 
       {/* Settings panel + Footer */}
       <SettingsPanel />

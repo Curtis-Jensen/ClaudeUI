@@ -12,7 +12,7 @@ import {
 
 const KEY = 'sidebar.projectFolders'
 const read = (): {
-  folders: { id: string; name: string; open: boolean }[]
+  folders: { id: string; name: string; open: boolean; mode: 'chat' | 'code' }[]
   assignments: Record<string, string>
   sessionAssignments?: Record<string, string>
 } => JSON.parse(localStorage.getItem(KEY) ?? '{"folders":[],"assignments":{}}')
@@ -23,10 +23,14 @@ describe('project folders', () => {
     resetProjectFoldersForTests()
   })
 
-  it('makes a trimmed folder and refuses a blank name', () => {
+  it('makes a trimmed folder in the Chat tab unless told the Code tab, and refuses a blank name', () => {
     expect(createProjectFolder('   ')).toBeNull()
     const id = createProjectFolder('  Parked  ')
-    expect(read().folders).toEqual([{ id, name: 'Parked', open: true }])
+    const code = createProjectFolder('Work', 'code')
+    expect(read().folders).toEqual([
+      { id, name: 'Parked', open: true, mode: 'chat' },
+      { id: code, name: 'Work', open: true, mode: 'code' }
+    ])
   })
 
   it('files a project in one folder at a time and brings it back', () => {
@@ -48,7 +52,7 @@ describe('project folders', () => {
     const id = createProjectFolder('A')!
     renameProjectFolder(id, 'Archive')
     toggleProjectFolderOpen(id)
-    expect(read().folders[0]).toEqual({ id, name: 'Archive', open: false })
+    expect(read().folders[0]).toEqual({ id, name: 'Archive', open: false, mode: 'chat' })
   })
 
   it('deleting a folder releases its projects instead of removing them', () => {

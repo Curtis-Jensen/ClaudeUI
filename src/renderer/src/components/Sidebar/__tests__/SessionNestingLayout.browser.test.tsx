@@ -89,7 +89,7 @@ afterEach(() => {
   useSessionStore.setState(initial, true)
 })
 
-async function mountDrawer(scale: number, onToggleWatch: () => void = noop): Promise<HTMLElement> {
+async function mountDrawer(scale: number, onHideSession: () => void = noop): Promise<HTMLElement> {
   const view = render(
     <ZoomFrame scale={scale}>
       <div style={{ padding: '0 8px' }}>
@@ -101,7 +101,8 @@ async function mountDrawer(scale: number, onToggleWatch: () => void = noop): Pro
           onDoubleClick={noop}
           onSessionClick={noop}
           onSessionDoubleClick={noop}
-          onToggleWatch={onToggleWatch}
+          onToggleWatch={noop}
+          onHideSession={onHideSession}
           renamingKey={null}
           renamePrefix="project:demo"
           onStartRename={noop}
@@ -254,31 +255,32 @@ describe('the fold toggle and the row’s hover actions', () => {
 
   for (const [label, width, height] of sizes) {
     for (const hovered of [false, true]) {
-      it(`${label}, row ${hovered ? 'hovered' : 'at rest'}: a click on the toggle’s right edge folds, and never starts Watching`, async () => {
+      it(`${label}, row ${hovered ? 'hovered' : 'at rest'}: a click on the toggle’s right edge folds, and never archives`, async () => {
         await page.viewport(width, height)
-        const watch = vi.fn()
-        const root = await mountDrawer(1, watch)
+        const hide = vi.fn()
+        const root = await mountDrawer(1, hide)
         const row = rowOf(root, 'p')
         const toggle = byTestId(row, 'SessionItem.toggleMembers')
         if (hovered) await userEvent.hover(row)
 
-        // The toggle's right edge is clear of the Watch/Pin strip: the hit test finds the toggle there.
+        // The toggle's right edge is clear of the hover-action strip (Archive; the Watch icon
+        // was removed in 32f9d2ec): the hit test finds the toggle there.
         const r = rectOf(toggle)
         const hit = document.elementFromPoint(r.right - 2, r.top + r.height / 2)
         expect(toggle.contains(hit)).toBe(true)
 
         await userEvent.click(toggle, { position: { x: r.width - 2, y: r.height / 2 } })
         expect(toggle.getAttribute('data-collapsed')).toBe('true')
-        expect(watch).not.toHaveBeenCalled()
-        // At rest the invisible strip takes no taps: a tap where Watch sits goes to the row.
+        expect(hide).not.toHaveBeenCalled()
+        // At rest the invisible strip takes no taps: a tap where Archive sits goes to the row.
         if (!hovered) {
-          const at = rectOf(byTestId(row, 'SessionItem.toggleWatch'))
+          const at = rectOf(byTestId(row, 'SessionItem.archive'))
           const under = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2)
-          expect(byTestId(row, 'SessionItem.toggleWatch').contains(under)).toBe(false)
+          expect(byTestId(row, 'SessionItem.archive').contains(under)).toBe(false)
         }
-        // The strip is not covered by the toggle either: Watch still works from its own icon when hovered.
+        // The strip is not covered by the toggle either: Archive still works from its own icon when hovered.
         if (hovered) {
-          const icon = byTestId(row, 'SessionItem.toggleWatch')
+          const icon = byTestId(row, 'SessionItem.archive')
           expect(isInside(icon, row)).toBe(true)
           expect(rectOf(icon).left).toBeGreaterThanOrEqual(rectOf(toggle).right - 0.75)
         }

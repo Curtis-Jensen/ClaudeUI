@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { DirectoryGroup } from '../../../../../shared/types'
 import { DirectoryItem } from '../DirectoryItem'
+import { setProjectEmoji } from '../../../lib/project-emojis'
 
 const group: DirectoryGroup = {
   cwd: '/d/WorkPlace/demo',
@@ -131,6 +132,9 @@ describe('DirectoryItem ⋯ button', () => {
   })
 
   it('the opened menu is a role=menu of menuitems, matching aria-haspopup (N9)', () => {
+    // Projects get an emoji on first show (a26b42af), so pin one here rather than depend on
+    // whether an earlier test's auto-pick has landed yet.
+    setProjectEmoji(group.projectKey || group.cwd, '🚀')
     renderItem({ onHide: vi.fn() })
     fireEvent.click(button())
     const menu = screen.getByRole('menu')
@@ -140,7 +144,8 @@ describe('DirectoryItem ⋯ button', () => {
       'New session here',
       'Rename project...',
       'Pin project',
-      'Pick an emoji',
+      'New emoji',
+      'Remove emoji',
       'Hide project',
       'Delete project...'
     ])

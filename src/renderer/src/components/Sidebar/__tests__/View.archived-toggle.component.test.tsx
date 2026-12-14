@@ -77,10 +77,23 @@ function renderView(overrides: Partial<SidebarViewProps> = {}): SidebarViewProps
 afterEach(cleanup)
 
 describe('SidebarView archived toggle', () => {
-  it('has no archived or project-wide hidden toggle in the header', () => {
+  it('has no archived toggle in the header', () => {
     renderView({ hasAnyArchived: true, hasHiddenProjects: true })
     expect(screen.queryByTestId('Sidebar.showArchivedToggle')).toBeNull()
+  })
+
+  it('the header Hidden toggle shows only when something is hidden, and shows it all', () => {
+    renderView({ hasHiddenProjects: false })
     expect(screen.queryByTestId('Sidebar.showHiddenToggle')).toBeNull()
+    cleanup()
+
+    const onToggleShowHiddenProjects = vi.fn()
+    renderView({ hasHiddenProjects: true, onToggleShowHiddenProjects })
+    const toggle = screen.getByTestId('Sidebar.showHiddenToggle')
+    expect(toggle.getAttribute('aria-pressed')).toBe('false')
+    expect(toggle.textContent).toBe('Hidden')
+    fireEvent.click(toggle)
+    expect(onToggleShowHiddenProjects).toHaveBeenCalledTimes(1)
   })
 
   it('right-clicking the Projects header offers to show hidden projects', () => {
