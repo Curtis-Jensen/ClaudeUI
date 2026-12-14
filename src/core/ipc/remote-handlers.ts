@@ -290,7 +290,16 @@ async function generateTitle(conversationText: string): Promise<string | null> {
         opts?: { persist?: boolean }
       ): Promise<{ title?: string | null } | unknown>
     }
-    const result = await handle.generateSessionTitle(conversationText, { persist: false })
+    const result = await handle.generateSessionTitle(
+      'If the conversation is about a pull request, never title it with just the PR number: ' +
+        'write what the pull request does in a few Title Case words, then "PR#" and the number ' +
+        'with no spaces (e.g. "Fix Invoice Rounding PR#3797"). ' +
+        'Do the same for a Linear ticket: never title it with just the ticket ID; write what the ' +
+        'ticket is about in a few Title Case words, then the ticket ID as written ' +
+        '(e.g. "Fix Invoice Rounding ONB-1234").\n\n' +
+        conversationText,
+      { persist: false }
+    )
     const title =
       result && typeof result === 'object' && 'title' in result
         ? (result as { title?: string | null }).title

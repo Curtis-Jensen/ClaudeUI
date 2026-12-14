@@ -104,6 +104,8 @@ import { listEngineModels } from './engine-models'
 import { locatePiDisplayPath } from '../pi/pi-locate'
 import { logger } from '../services/logger'
 import { sessionStoreMirror } from '../services/session-store-mirror'
+import { cloudSessionImport } from '../services/cloud-session-import'
+import { sendToPhone } from '../services/send-to-phone'
 import {
   listOpencodeSessionsGlobal,
   loadOpencodeSessionHistory,
@@ -182,6 +184,16 @@ const MODELS_CACHE_TTL_MS = 2 * 60_000
 /** How long one step of title generation may take before it is given up on. */
 const TITLE_STEP_TIMEOUT_MS = 30_000
 
+/** Extra rules put ahead of the conversation text when asking for a title. */
+const TITLE_INSTRUCTIONS = [
+  'Start the title with one emoji that fits the topic.',
+  'If the conversation is about a pull request, never title it with just the PR number:',
+  'write what the pull request does in a few Title Case words, then "PR#" and the number',
+  'with no spaces (e.g. "Fix Invoice Rounding PR#3797").',
+  'Do the same for a Linear ticket: never title it with just the ticket ID; write what the',
+  'ticket is about in a few Title Case words, then the ticket ID as written (e.g. "Fix Invoice Rounding ONB-1234").'
+].join(' ')
+
 /**
  * Ask cli.js to generate a session title for the given conversation text.
  *
@@ -236,10 +248,9 @@ async function generateTitle(conversationText: string): Promise<string | null> {
     }
     const result = await withDeadline(
       'generateSessionTitle',
-      handle.generateSessionTitle(
-        `Start the title with one emoji that fits the topic.\n\n${conversationText}`,
-        { persist: false }
-      )
+      handle.generateSessionTitle(`${TITLE_INSTRUCTIONS}\n\n${conversationText}`, {
+        persist: false
+      })
     )
     step(`cli.js answered ${JSON.stringify(result)}`)
     const title =
@@ -325,6 +336,8 @@ const SESSION_IPC_CHANNELS = [
   'session:proposal:dismiss',
   'session:context-pressure:respond',
   'session:ask-side-question',
+  'session:cloud-send',
+  'session:send-to-phone',
   'session:set-permission-mode',
   'session:set-model',
   'session:set-effort',
@@ -1271,6 +1284,36 @@ export function registerSessionIpc(authDeps: AuthCommandDeps): SessionManager {
     }
   })
 
+  // A message typed into an imported phone chat goes to its cloud session, not a
+  // local engine. False when the chat is not one; the caller then sends as usual.
+  handleIpc({
+    channel: 'session:cloud-send',
+    capability: 'chat',
+    kind: 'command',
+    sessionIdArg: 0,
+    handler: async (routingId: string, text: string, attachmentCount?: number) => {
+      if (!cloudSessionImport.cloudIdFor(routingId)) return false
+      // Watched BEFORE the send appends to the transcript, so the open chat shows
+      // the message at once and the reply when the faster polling brings it in.
+      const { projectKey, cwd } = cloudSessionImport.transcriptLocation()
+      watchSession(routingId, routingId, projectKey, cwd)
+      return cloudSessionImport.sendMessage(routingId, text, attachmentCount)
+    }
+  })
+
+  // "Send to phone": a handoff note pushed to phone-chats and a new cloud chat
+  // that reads it. Polling speeds up so the new chat lands in the sidebar soon.
+  handleIpc({
+    channel: 'session:send-to-phone',
+    capability: 'chat',
+    kind: 'command',
+    handler: async (title: string, conversationText: string) => {
+      const result = await sendToPhone({ title, conversationText })
+      cloudSessionImport.pollFast()
+      return result
+    }
+  })
+
   handleIpc({
     channel: 'session:unwatch-session',
     capability: 'fs-read',
@@ -1738,6 +1781,8 @@ export function registerSessionIpc(authDeps: AuthCommandDeps): SessionManager {
   startProjectsWatcher()
   // Bring in chats started on another device (the Supabase mailbox), if set up.
   sessionStoreMirror.startPulling()
+  // Bring in Claude Code cloud sessions started from the phone (phone-chats repo).
+  cloudSessionImport.start()
 
   // Watch ~/.claude/ui/ config files for cross-instance sync. The watcher emits
   // through the funnel now, so it no longer needs an extra-window accessor.
