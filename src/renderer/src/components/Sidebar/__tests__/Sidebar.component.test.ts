@@ -1265,11 +1265,16 @@ describe('Sidebar FC', () => {
       await new Promise((r) => setTimeout(r, 0))
     })
 
-    await act(async () => {
-      viewProps.onAutoRename('auto-sess')
-      await new Promise((r) => setTimeout(r, 0))
-      await new Promise((r) => setTimeout(r, 0))
-    })
+    // An empty answer is retried once after a 2s pause before falling back.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await act(async () => {
+        viewProps.onAutoRename('auto-sess')
+        await vi.advanceTimersByTimeAsync(5000)
+      })
+    } finally {
+      vi.useRealTimers()
+    }
 
     // FC builds a kebab slug from the first user message (lowercase, dashes,
     // truncated to 40 chars — the first 60 chars of the prompt get slugified).
@@ -1278,7 +1283,7 @@ describe('Sidebar FC', () => {
     )
   })
 
-  it('clears the "generating..." title when generateTitle rejects', async () => {
+  it('falls back to the kebab slug, not "generating...", when generateTitle keeps rejecting', async () => {
     const group = makeDirectoryGroup([makeSessionInfo('auto-err')])
     app.bridge.ipcMain.handle('session:list-directories', async () => [group])
 
@@ -1302,14 +1307,18 @@ describe('Sidebar FC', () => {
       await new Promise((r) => setTimeout(r, 0))
     })
 
-    await act(async () => {
-      viewProps.onAutoRename('auto-err')
-      await new Promise((r) => setTimeout(r, 0))
-      await new Promise((r) => setTimeout(r, 0))
-    })
+    // Both attempts fail (2s apart); then a repair thread starts and the slug is used.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await act(async () => {
+        viewProps.onAutoRename('auto-err')
+        await vi.advanceTimersByTimeAsync(5000)
+      })
+    } finally {
+      vi.useRealTimers()
+    }
 
-    // setCustomTitle('') removes the key from customTitles
-    expect(useSessionStore.getState().customTitles['auto-err']).toBeUndefined()
+    expect(useSessionStore.getState().customTitles['auto-err']).toBe('hello'.repeat(8))
   })
 
   // -------------------------------------------------------------------------
