@@ -1,4 +1,5 @@
 import * as fs from 'fs'
+import { formatTicketTitle } from '../../shared/ticket-title'
 import { engineInstalled } from '../harness/resolve'
 import { codexCommands } from './codex-commands'
 import { readSessionHistory as loadSessionHistory, historyFor } from '../services/engine-history'
@@ -304,7 +305,7 @@ async function generateTitle(conversationText: string): Promise<string | null> {
       result && typeof result === 'object' && 'title' in result
         ? (result as { title?: string | null }).title
         : null
-    const trimmed = typeof title === 'string' ? title.trim() : ''
+    const trimmed = typeof title === 'string' ? formatTicketTitle(title.trim()) : ''
     return trimmed.length >= 2 ? trimmed : null
   } catch (err) {
     logger.error('remote-handlers', `generateTitle failed: ${err}`)

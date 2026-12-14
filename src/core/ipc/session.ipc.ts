@@ -128,6 +128,7 @@ import { openrouterCommands, OPENROUTER_CHANNELS } from './openrouter-commands'
 import { harnessCommands, HARNESS_CHANNELS } from './harness-commands'
 import { voicePackCommands, VOICE_PACK_CHANNELS } from './voice-pack-commands'
 import type { ProgressReporter } from '../../shared/remote-protocol'
+import { formatTicketTitle } from '../../shared/ticket-title'
 import {
   sendPrompt,
   getBlob,
@@ -257,7 +258,7 @@ async function generateTitle(conversationText: string): Promise<string | null> {
       result && typeof result === 'object' && 'title' in result
         ? (result as { title?: string | null }).title
         : null
-    let trimmed = typeof title === 'string' ? title.trim() : ''
+    let trimmed = typeof title === 'string' ? formatTicketTitle(title.trim()) : ''
     if (trimmed.length >= 2) {
       if (!/^\p{Extended_Pictographic}/u.test(trimmed)) trimmed = `💬 ${trimmed}`
       step(`title: ${trimmed}`)
