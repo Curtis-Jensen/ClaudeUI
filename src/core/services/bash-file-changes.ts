@@ -24,7 +24,7 @@
  * writes into the folder while the command runs shows up as its change.
  */
 
-import { execFile } from 'node:child_process'
+import { execFile, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
@@ -104,9 +104,24 @@ export function savedFileDiffs(toolUseId: string): FileDiff[] | undefined {
   }
 }
 
-function git(gitDir: string, root: string, args: string[]): Promise<string> {
+/**
+ * The git processes still running, so `dispose()` can stop them: a snapshot
+ * outlives the command (and the session) that started it otherwise.
+ */
+type Tracker = { disposed: boolean; children: Set<ChildProcess> }
+
+function track(tracker: Tracker, child: ChildProcess): void {
+  tracker.children.add(child)
+  child.once('exit', () => tracker.children.delete(child))
+  child.once('error', () => tracker.children.delete(child))
+}
+
+const DISPOSED = new Error('bash-file-changes: disposed')
+
+function git(tracker: Tracker, gitDir: string, root: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(
+    if (tracker.disposed) return reject(DISPOSED)
+    const child = execFile(
       'git',
       ['-c', 'core.quotepath=false', '-c', 'core.autocrlf=false', ...args],
       {
@@ -126,6 +141,7 @@ function git(gitDir: string, root: string, args: string[]): Promise<string> {
       },
       (err, stdout) => (err ? reject(err) : resolve(stdout))
     )
+    track(tracker, child)
   })
 }
 
@@ -146,11 +162,13 @@ function isInside(file: string, dir: string): boolean {
   return file === dir || file.startsWith(dir + path.sep)
 }
 
-function topLevel(dir: string): Promise<string | undefined> {
+function topLevel(tracker: Tracker, dir: string): Promise<string | undefined> {
   return new Promise((resolve) => {
-    execFile('git', ['rev-parse', '--show-toplevel'], { cwd: dir }, (err, stdout) =>
+    if (tracker.disposed) return resolve(undefined)
+    const child = execFile('git', ['rev-parse', '--show-toplevel'], { cwd: dir }, (err, stdout) =>
       resolve(err ? undefined : path.resolve(stdout.trim()))
     )
+    track(tracker, child)
   })
 }
 
@@ -245,8 +263,26 @@ export class BashFileChanges {
   private readonly ready = new Map<string, FileDiff[]>()
   /** Snapshots share one index per root, so they take turns (two at once would hit its lock). */
   private queue: Promise<unknown> = Promise.resolve()
+  private readonly tracker: Tracker = { disposed: false, children: new Set() }
 
   constructor(readonly cwd: string) {}
+
+  /**
+   * Stop every snapshot still running and start no more. The session calls this
+   * when its cli.js process goes (Stop, idle timeout, replacement): no command
+   * is left to diff, and a warm-up hashing a big folder would otherwise keep
+   * running after the session is gone. git removes its own index lock on SIGTERM.
+   */
+  dispose(): void {
+    this.tracker.disposed = true
+    for (const child of this.tracker.children) {
+      // Only a child that really started: one whose spawn failed (a missing
+      // folder) has no pid, and killing it would signal pid 0, our own group.
+      if (child.pid !== undefined && child.exitCode === null && child.signalCode === null)
+        child.kill()
+    }
+    this.tracker.children.clear()
+  }
 
   /** Take the first snapshot early so the first command does not wait for a full hash of the folder. */
   warm(): void {
@@ -291,9 +327,12 @@ export class BashFileChanges {
   }
 
   private roots(): Promise<{ root: string; gitDir: string }[]> {
+    // A folder that is not there (yet) has nothing to snapshot, and no shadow
+    // repository is made for it. Not remembered, so a folder made later counts.
+    if (!this.rootsPromise && !fs.existsSync(this.cwd)) return Promise.resolve([])
     this.rootsPromise ??= (async () => {
       const cwd = path.resolve(this.cwd)
-      const main = (await topLevel(cwd)) ?? cwd
+      const main = (await topLevel(this.tracker, cwd)) ?? cwd
       if (tooBroad(main)) return []
       const dirs = [main, ...findNestedRepos(main)]
       return Promise.all(dirs.map((root) => this.shadowFor(root)))
@@ -305,9 +344,15 @@ export class BashFileChanges {
     const id = createHash('sha1').update(root).digest('hex').slice(0, 16)
     const gitDir = path.join(shadowBase(), id)
     if (!fs.existsSync(path.join(gitDir, 'HEAD'))) {
+      if (this.tracker.disposed) throw DISPOSED
       fs.mkdirSync(gitDir, { recursive: true })
       await new Promise<void>((resolve, reject) =>
-        execFile('git', ['init', '-q', '--bare', gitDir], (err) => (err ? reject(err) : resolve()))
+        track(
+          this.tracker,
+          execFile('git', ['init', '-q', '--bare', gitDir], (err) =>
+            err ? reject(err) : resolve()
+          )
+        )
       )
       fs.mkdirSync(path.join(gitDir, 'info'), { recursive: true })
       fs.writeFileSync(path.join(gitDir, 'info', 'exclude'), SHADOW_EXCLUDES + '\n')
@@ -326,8 +371,8 @@ export class BashFileChanges {
     const roots = await this.roots()
     const snaps = await Promise.all(
       roots.map(async ({ root, gitDir }) => {
-        await git(gitDir, root, ['add', '-A', '--ignore-errors', '.'])
-        const tree = (await git(gitDir, root, ['write-tree'])).trim()
+        await git(this.tracker, gitDir, root, ['add', '-A', '--ignore-errors', '.'])
+        const tree = (await git(this.tracker, gitDir, root, ['write-tree'])).trim()
         return { root, gitDir, tree }
       })
     )
@@ -346,7 +391,7 @@ export class BashFileChanges {
     for (const prev of before.roots) {
       const next = after.roots.find((r) => r.root === prev.root)
       if (!next || next.tree === prev.tree) continue
-      const output = await git(prev.gitDir, prev.root, [
+      const output = await git(this.tracker, prev.gitDir, prev.root, [
         'diff',
         '--no-color',
         '--no-ext-diff',

@@ -431,7 +431,11 @@ describe('voice server — token', () => {
 
   it('audio before voice_start is ignored', async () => {
     const conn = await raw()
-    conn.send({ type: 'audio', data: b64(speech(4)) })
+    // Under PRE_AUTH_MAX_BYTES (0.5 s is ~43 KB as base64): more would trip the
+    // pre-auth cap whenever the socket delivers it ahead of the voice_start line.
+    const early = b64(speech(1))
+    expect(early.length).toBeLessThan(PRE_AUTH_MAX_BYTES)
+    conn.send({ type: 'audio', data: early })
     conn.send({ type: 'voice_stop' })
     conn.send({ type: 'voice_start', token: TOKEN, preview: false })
     conn.send({ type: 'voice_stop' })

@@ -4,7 +4,7 @@
  * rather than carrying its own prose.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   dispatchAgentDescription,
@@ -123,7 +123,9 @@ describe('every engine builds its dispatch_agent description from the shared bui
     const holders = files.filter((f) =>
       readFileSync(f, 'utf-8').includes('Use this only when the user asks for a different engine')
     )
-    expect(holders.map((f) => f.replace(/\\/g, '/').split('/src/')[1])).toEqual([
+    // Relative to `src`, not split on '/src/': a checkout can itself sit in a
+    // folder named `src`.
+    expect(holders.map((f) => relative(src, f).replace(/\\/g, '/'))).toEqual([
       'shared/dispatch-agent-description.ts'
     ])
   })

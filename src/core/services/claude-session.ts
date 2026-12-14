@@ -3473,6 +3473,12 @@ ${MOOD_FACE_PROMPT_SECTION}${kidProfile ? kidProfilePromptSection(kidSandboxDir(
     // own (its socket to the server closes) and retires itself.
     this.voiceServerPort = null
 
+    // No Bash command is left to diff once cli.js goes: stop the snapshots still
+    // running (a warm-up can hash a big folder for a while). The next run() makes
+    // a fresh one.
+    this.bashFileChanges?.dispose()
+    this.bashFileChanges = undefined
+
     // End the message channel before aborting so the SDK's streamInput
     // loop can unblock and the CLI subprocess exits cleanly
     this.messageChannel?.end()

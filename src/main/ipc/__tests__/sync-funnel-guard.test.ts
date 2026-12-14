@@ -461,7 +461,9 @@ describe('the volatile lane (phase 5 S1 + S2)', () => {
     expect(passThrough).toEqual([
       'automation:stream-event',
       'session:background-output',
-      'session:bash-output'
+      'session:bash-output',
+      // The ghost-text guess at the next prompt: never replayed, so never rung.
+      'session:prompt-suggestion'
     ])
     expect([...itemStreams, ...passThrough].sort()).toEqual(volatile)
   })
@@ -493,6 +495,7 @@ describe('the volatile lane (phase 5 S1 + S2)', () => {
     const payloads: Record<string, unknown[]> = {
       'session:bash-output': ['rid', { toolUseId: 'tu-1', output: 'x' }],
       'session:background-output': ['rid', { toolUseId: 'tu-1', tail: 'x' }],
+      'session:prompt-suggestion': ['rid', 'run the tests'],
       'automation:stream-event': [{ automationId: 'auto-1', type: 'text', text: 'x' }]
     }
     for (const channel of passThrough) {

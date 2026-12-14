@@ -253,12 +253,25 @@ const AGENT_TYPE_SWEEP: Record<string, { capability: Capability; kind: 'command'
   'config:list-agent-types': { capability: 'config', kind: 'query' }
 }
 
+/**
+ * The sidebar cards this fork added: the usage pace card (read, and a fresh
+ * reading on demand) and the video edit progress bar. Its own table for the
+ * reason {@link TRUST_LIST_SWEEP} has one. `config` like the usage verbs above:
+ * they read local usage and progress files, nothing a chat could change.
+ */
+const SIDEBAR_CARD_SWEEP: Record<string, { capability: Capability; kind: 'command' | 'query' }> = {
+  'usage-pace:get': { capability: 'config', kind: 'query' },
+  'usage-pace:check': { capability: 'config', kind: 'command' },
+  'video-edit:status': { capability: 'config', kind: 'query' }
+}
+
 /** Every channel the two shared config modules declare: S1b plus what followed. */
 const SHARED_CONFIG_SWEEP = {
   ...S1B_SWEEP,
   ...TRUST_LIST_SWEEP,
   ...MODEL_ALLOWLIST_SWEEP,
-  ...AGENT_TYPE_SWEEP
+  ...AGENT_TYPE_SWEEP,
+  ...SIDEBAR_CARD_SWEEP
 }
 
 /**

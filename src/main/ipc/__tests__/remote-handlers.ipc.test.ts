@@ -2776,7 +2776,14 @@ describe('remote surface parity (phase 1 port)', () => {
         // ADR-101 §6: the speech pack. Its status is `chat`; install, cancel and
         // remove are `admin`.
         ...VOICE_PACK_CHANNELS,
-        ...SYNC_TIMING_CHANNELS
+        ...SYNC_TIMING_CHANNELS,
+        // This fork's additions: the branch's pull request state (git panel), and
+        // the usage pace and video edit cards, declared once in
+        // `config-commands.ts` and spread by both transports.
+        'git:pr-state',
+        'usage-pace:get',
+        'usage-pace:check',
+        'video-edit:status'
       ].sort()
     )
   })
