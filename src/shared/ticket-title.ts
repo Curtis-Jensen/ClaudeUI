@@ -65,7 +65,7 @@ export function shortenTicketLinks(text: string): string {
 }
 
 /** The first Linear ticket or PR the user linked in `text` ("CORE-10675", "PR#3797"). */
-function linkedTicketId(text: string): string | undefined {
+export function linkedTicketId(text: string): string | undefined {
   const linear = new RegExp(LINEAR_LINK.source).exec(text)
   const pr = new RegExp(PR_LINK.source).exec(text)
   if (linear && (!pr || linear.index < pr.index)) return linear[1]

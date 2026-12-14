@@ -315,7 +315,20 @@ export function Sidebar({
       if (conversationText.length > 1000) {
         conversationText = conversationText.slice(-1000)
       }
-      window.api.logError('AutoName', `text ${conversationText.length} chars for ${sessionId}`)
+      // The opening ask (and any ticket or PR link in it) says what the thread is
+      // for; the recent tail alone often leaves it out, so always put it first.
+      const firstAsk = session.messages
+        .find((m) => m.role === 'user' && m.content.some((b) => b.type === 'text' && b.text))
+        ?.content.flatMap((b) => (b.type === 'text' && b.text ? [b.text] : []))
+        .join('\n')
+        .slice(0, 500)
+      if (firstAsk && !conversationText.includes(firstAsk)) {
+        conversationText = `${firstAsk}\n...\n${conversationText}`
+      }
+      window.api.logError(
+        'AutoName',
+        `text ${conversationText.length} chars for ${sessionId}, first ask: ${JSON.stringify(firstAsk?.slice(0, 200))}`
+      )
       if (!conversationText) return
       // Show a temporary "generating..." title
       setCustomTitle(sessionId, 'generating...')

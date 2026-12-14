@@ -128,7 +128,7 @@ import { openrouterCommands, OPENROUTER_CHANNELS } from './openrouter-commands'
 import { harnessCommands, HARNESS_CHANNELS } from './harness-commands'
 import { voicePackCommands, VOICE_PACK_CHANNELS } from './voice-pack-commands'
 import type { ProgressReporter } from '../../shared/remote-protocol'
-import { formatTicketTitle, shortenTicketLinks } from '../../shared/ticket-title'
+import { formatTicketTitle, linkedTicketId, shortenTicketLinks } from '../../shared/ticket-title'
 import {
   sendPrompt,
   getBlob,
@@ -220,7 +220,10 @@ async function generateTitle(conversationText: string): Promise<string | null> {
     })
     return Promise.race([work, deadline]).finally(() => clearTimeout(timer))
   }
-  step(`request: ${conversationText.length} chars`)
+  step(
+    `request: ${conversationText.length} chars, linked ID ${linkedTicketId(conversationText) ?? 'none'}, ` +
+      `starts ${JSON.stringify(shortenTicketLinks(conversationText).slice(0, 200))}`
+  )
 
   try {
     await withDeadline('ensureHostTokenFresh', ensureHostTokenFresh())
