@@ -262,7 +262,7 @@ async function generateTitle(conversationText: string): Promise<string | null> {
       result && typeof result === 'object' && 'title' in result
         ? (result as { title?: string | null }).title
         : null
-    let trimmed = typeof title === 'string' ? formatTicketTitle(title.trim()) : ''
+    let trimmed = typeof title === 'string' ? formatTicketTitle(title.trim(), conversationText) : ''
     if (trimmed.length >= 2) {
       if (!/^\p{Extended_Pictographic}/u.test(trimmed)) trimmed = `💬 ${trimmed}`
       step(`title: ${trimmed}`)

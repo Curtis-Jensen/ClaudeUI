@@ -306,7 +306,8 @@ async function generateTitle(conversationText: string): Promise<string | null> {
       result && typeof result === 'object' && 'title' in result
         ? (result as { title?: string | null }).title
         : null
-    const trimmed = typeof title === 'string' ? formatTicketTitle(title.trim()) : ''
+    const trimmed =
+      typeof title === 'string' ? formatTicketTitle(title.trim(), conversationText) : ''
     return trimmed.length >= 2 ? trimmed : null
   } catch (err) {
     logger.error('remote-handlers', `generateTitle failed: ${err}`)

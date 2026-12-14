@@ -5,7 +5,7 @@
  * the ID in sentence case, so the generated title is reshaped here.
  */
 
-const TICKET_ID = /\b[A-Z][A-Z0-9]*-\d+\b/
+const TICKET_ID = /\bPR#\d+\b|\b[A-Z][A-Z0-9]*-\d+\b/
 const LEADING_EMOJI = /^(\p{Extended_Pictographic}️?\s*)/u
 const SMALL_WORDS = new Set([
   'a',
@@ -64,8 +64,23 @@ export function shortenTicketLinks(text: string): string {
     .replace(PR_LINK, (_, n: string) => `PR#${n}`)
 }
 
-/** Move a Linear ticket ID to the end of `title` and Title Case the rest; titles without one are returned as is. */
-export function formatTicketTitle(title: string): string {
+/** The first Linear ticket or PR the user linked in `text` ("CORE-10675", "PR#3797"). */
+function linkedTicketId(text: string): string | undefined {
+  const linear = new RegExp(LINEAR_LINK.source).exec(text)
+  const pr = new RegExp(PR_LINK.source).exec(text)
+  if (linear && (!pr || linear.index < pr.index)) return linear[1]
+  return pr ? `PR#${pr[1]}` : undefined
+}
+
+/**
+ * Shape a generated title about a ticket or PR: Title Case words, then the ID
+ * at the end. The model sometimes leaves the ID out, so the one the user
+ * linked in `conversationText` is added back. Titles with neither are
+ * returned as is.
+ */
+export function formatTicketTitle(title: string, conversationText = ''): string {
+  const linked = linkedTicketId(conversationText)
+  if (linked && !title.includes(linked)) title = `${title} ${linked}`
   const id = title.match(TICKET_ID)?.[0]
   if (!id) return title
   const emoji = title.match(LEADING_EMOJI)?.[1] ?? ''

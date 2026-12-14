@@ -54,6 +54,26 @@ describe('formatTicketTitle', () => {
     )
   })
 
+  it('adds back the linked ticket ID when the model left it out', () => {
+    const asked =
+      'Go through the API endpoints with me:\nhttps://linear.app/jobnimbus/issue/CORE-10675/define-thing'
+    expect(formatTicketTitle('📋 Multi-value custom fields API', asked)).toBe(
+      '📋 Multi-Value Custom Fields API CORE-10675'
+    )
+  })
+
+  it('adds back the linked PR number the same way', () => {
+    const asked = 'review this https://github.com/JobNimbus/web/pull/3797'
+    expect(formatTicketTitle('invoice rounding review', asked)).toBe(
+      'Invoice Rounding Review PR#3797'
+    )
+  })
+
+  it('does not add the ID twice', () => {
+    const asked = 'look at https://linear.app/jobnimbus/issue/ONB-12/x please now'
+    expect(formatTicketTitle('Fix Rounding ONB-12', asked)).toBe('Fix Rounding ONB-12')
+  })
+
   it('leaves a title that is only the ID alone', () => {
     expect(formatTicketTitle('CORE-10675')).toBe('CORE-10675')
   })
