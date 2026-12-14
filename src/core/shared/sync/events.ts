@@ -42,6 +42,7 @@ import type {
   SessionResult,
   SessionStatus,
   SlashCommandInfo,
+  StallInfo,
   StatusLineData,
   SubagentMessageBatchData,
   SubagentMessageData,
@@ -252,6 +253,8 @@ export interface SyncEventMap {
   'session:dispatch-result-held': (routingId: string, data: { name: string }) => void
   /** The context-pressure banner of a session (slice 4): a replace; `null` clears it. */
   'session:context-pressure': (routingId: string, banner: ContextPressureBanner | null) => void
+  /** The host's stall monitor judged the session's engine stalled: a replace; `null` clears it. */
+  'session:stall': (routingId: string, stall: StallInfo | null) => void
 
   // -------------------------------------------------------------------------
   // Per-session config

@@ -69,6 +69,7 @@ import { createMermaidServer } from './mermaid-tool'
 import { createMockupServer } from './mockup-tool'
 import { createCollabServer } from './collab-tool'
 import { ToolUseOwners } from './tool-use-owners'
+import { ClaudeProgressTracker } from './claude-progress'
 import { BashFileChanges } from './bash-file-changes'
 import {
   createSessionToolsServer,
@@ -145,7 +146,8 @@ import type {
   AccountRef,
   ModelCostEntry,
   EngineId,
-  QueuedItem
+  QueuedItem,
+  StallProbe
 } from '../../shared/types'
 import { claudeModel } from '../../shared/types'
 import { BaseSession } from '../providers/BaseSession'
@@ -237,6 +239,9 @@ class MessageChannel<T> {
 const TASK_ID_RE = /task_id:\s*(\S+)/
 
 const TAIL_SIZE = 64 * 1024
+
+/** Longest restartStalled() waits for the killed process's run loop to finish. */
+const RESTART_TEARDOWN_WAIT_MS = 5_000
 
 interface BackgroundPoller {
   interval?: ReturnType<typeof setInterval>
@@ -504,6 +509,14 @@ export class ClaudeSession extends BaseSession {
   private lastContextLength = 0
   /** Epoch ms when the currently in-flight turn started; null while idle. */
   private turnStartedAtMs: number | null = null
+  /** Last inbound frame and open tool calls, for the stall monitor (stallProbe). */
+  private readonly progress = new ClaudeProgressTracker()
+  /** Settles when the current process's run loop has finished its `finally`; null with no process. */
+  private runLoopDone: Promise<void> | null = null
+  /** How restartStalled() signals a PID. A seam for tests; `process.kill` in production. */
+  killProcess: (pid: number, signal: NodeJS.Signals) => void = (pid, signal) => {
+    process.kill(pid, signal)
+  }
   /** The spawn-time seed of the accumulators from the resume transcript; null once settled. */
   private resumeSeed: Promise<void> | null = null
 
@@ -723,6 +736,7 @@ export class ClaudeSession extends BaseSession {
       this.wasInterrupted = false
       if (wasIdle) {
         this.turnStartedAtMs = Date.now()
+        this.progress.reset()
       }
       this.sendStatus()
       if (wasIdle) {
@@ -822,6 +836,10 @@ export class ClaudeSession extends BaseSession {
     // controller and only touches the shared fields when they still point here.
     const myAbort = this.abortController
     const myChannel = channel
+    // Settled at the very end of this run's finally, so restartStalled() can wait
+    // for the old process's teardown before it spawns the next one.
+    let settleRunLoop = (): void => {}
+    this.runLoopDone = new Promise<void>((resolve) => (settleRunLoop = resolve))
 
     // Reset the active-query promise for this run. ensureActiveQuery() awaits
     // it instead of polling. Rejection path fires on any failure before
@@ -1147,7 +1165,10 @@ ${MOOD_FACE_PROMPT_SECTION}${kidProfile ? kidProfilePromptSection(kidSandboxDir(
           },
           allowedTools: ['mcp__claude-ui__*', 'mcp__claude-ui-mockup__*'],
           abortController: this.abortController,
-          onInboundFrame: (frame) => this.toolUseOwners.noteFrame(frame),
+          onInboundFrame: (frame) => {
+            this.toolUseOwners.noteFrame(frame)
+            this.progress.noteFrame(frame)
+          },
           // Copy each transcript write to the Supabase mailbox when one is set up.
           ...(sessionStoreMirror.enabled()
             ? {
@@ -1407,6 +1428,7 @@ ${MOOD_FACE_PROMPT_SECTION}${kidProfile ? kidProfilePromptSection(kidSandboxDir(
         this.abortController = null
         this.isProcessing = false
         this.turnStartedAtMs = null
+        this.progress.reset()
       }
       // Respawn-boundary fold (Slice B): a ClaudeSession object CAN spawn
       // cli.js more than once — messageChannel is now null, so the NEXT
@@ -1441,6 +1463,7 @@ ${MOOD_FACE_PROMPT_SECTION}${kidProfile ? kidProfilePromptSection(kidSandboxDir(
         this.sendStatus()
         this.resetInactivityTimer()
       }
+      settleRunLoop()
     }
   }
 
@@ -1458,6 +1481,7 @@ ${MOOD_FACE_PROMPT_SECTION}${kidProfile ? kidProfilePromptSection(kidSandboxDir(
   private beginMainTurn(): void {
     this.isProcessing = true
     this.turnStartedAtMs = Date.now()
+    this.progress.reset()
     this.sendStatus()
     this.send('session:status-line', this.buildStatusLineFromAccumulators())
   }
@@ -2821,6 +2845,59 @@ ${MOOD_FACE_PROMPT_SECTION}${kidProfile ? kidProfilePromptSection(kidSandboxDir(
   /** The cli.js process is up and taking input — a message never respawns one. */
   isEngineLive(): boolean {
     return !!this.messageChannel && !this.messageChannel.isEnded
+  }
+
+  /** Liveness facts for the stall monitor; null while no turn is running. */
+  stallProbe(): StallProbe | null {
+    if (!this.isProcessing) return null
+    const q = this.activeQuery
+    return {
+      running: true,
+      turnStartedAt: this.turnStartedAtMs,
+      lastActivityAt: this.progress.lastActivityAt,
+      pid: q?.pid ?? null,
+      processExited: q?.hasExited() ?? false,
+      openToolCount: this.progress.openToolCount,
+      approvalParked: this.pendingApprovals.size > 0,
+      liveTaskCount: this.liveTasks.size
+    }
+  }
+
+  /**
+   * The user's "Restart session" on a stalled session: tear the session down the
+   * normal way, SIGKILL its cli.js by PID (SIGTERM never reaches a SIGSTOPped
+   * process), wait for the old run loop to finish, then spawn a fresh process that
+   * resumes this session. Sends no prompt. Never by process name, and never a PID
+   * whose process has already exited (it may have been recycled).
+   */
+  async restartStalled(): Promise<void> {
+    const q = this.activeQuery
+    const pid = q?.pid
+    const done = this.runLoopDone
+    logger.warn('ClaudeSession', `Restarting stalled session ${this.routingId} (pid ${pid ?? '?'})`)
+    this.cancel()
+    if (q && pid !== undefined && !q.hasExited()) {
+      try {
+        this.killProcess(pid, 'SIGKILL')
+      } catch (err) {
+        // ESRCH: it died between the check and the signal. Anything else is logged.
+        if ((err as NodeJS.ErrnoException)?.code !== 'ESRCH') {
+          logger.warn('ClaudeSession', `SIGKILL of pid ${pid} failed`, err)
+        }
+      }
+    }
+    if (done) {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      await Promise.race([
+        done,
+        new Promise<void>((resolve) => (timer = setTimeout(resolve, RESTART_TEARDOWN_WAIT_MS)))
+      ])
+      clearTimeout(timer)
+    }
+    // The fresh process's run loop lasts as long as the process: not awaited.
+    void this.run(null).catch((err) =>
+      logger.error('ClaudeSession', `Respawn after stall restart failed`, err)
+    )
   }
 
   /**

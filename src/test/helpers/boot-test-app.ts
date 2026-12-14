@@ -117,6 +117,7 @@ function buildTestApi(bridge: TestIpcBridge): ClaudeAPI {
     sendPrompt: (routingId, prompt, attachments?) =>
       ipcRenderer.invoke('session:send', routingId, prompt, attachments),
     cancelSession: (routingId) => ipcRenderer.invoke('session:cancel', routingId),
+    restartStalledSession: (routingId) => ipcRenderer.invoke('session:restart-stalled', routingId),
     clearConversation: (routingId, permissionMode) =>
       ipcRenderer.invoke('session:clear-conversation', routingId, permissionMode),
     interruptSession: (routingId) => ipcRenderer.invoke('session:interrupt', routingId),

@@ -979,6 +979,7 @@ function projectSession(
     queuedItems: c.queue,
     heldCount: c.heldCount,
     contextPressure: c.contextPressure,
+    stall: c.stall,
     taskNotifications: c.taskNotifications,
     activeTasks: c.activeTasks,
     taskProgressMap: c.taskProgressMap,

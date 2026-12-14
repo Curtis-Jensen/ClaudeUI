@@ -38,6 +38,7 @@ import { useSpeakReplies } from '../../../lib/speak/use-speak-replies'
 import { useTurnSounds } from '../../../lib/speak/use-turn-sounds'
 import { extractMood, type Mood } from '../../../../../shared/mood'
 import { ContextPressureBanner } from './ContextPressureBanner'
+import { StalledSessionBanner } from './StalledSessionBanner'
 import { HeldMessagesNotice } from './HeldMessagesNotice'
 import { QueuedMessageCard } from './QueuedMessageCard'
 import { ChatSearchOverlay } from '../ChatSearch'
@@ -511,6 +512,7 @@ export function ChatPanel(): React.JSX.Element {
             </div>
           )}
           <HeldMessagesNotice isMobile={isMobile} />
+          <StalledSessionBanner isMobile={isMobile} />
           <ContextPressureBanner isMobile={isMobile} />
           <QueuedMessageCard isMobile={isMobile} />
           <BtwCard isMobile={isMobile} />

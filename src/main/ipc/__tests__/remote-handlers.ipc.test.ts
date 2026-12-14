@@ -2051,6 +2051,9 @@ describe('registerRemoteHandlers', () => {
 //   - `session:context-pressure:respond` (session tools, slice 4) — Hand off / Not now on the
 //     banner above the composer; a `chat` command naming the session, so the browser and
 //     phone clients answer exactly as the desktop does.
+//   - `session:restart-stalled` (stalled-session detector) — "Restart session" on a stalled
+//     session's banner or row menu; a `chat` command naming the session, gated exactly like
+//     `session:cancel`, which it extends (kill by PID, then respawn with resume).
 // ---------------------------------------------------------------------------
 
 const PRE_PORT_REMOTE_CHANNELS = [
@@ -2135,6 +2138,7 @@ const PRE_PORT_REMOTE_CHANNELS = [
   'session:rekey',
   'session:remove-opencode-provider',
   'session:resolve-fork-anchor',
+  'session:restart-stalled',
   'session:send',
   'session:set-effort',
   'session:set-model',

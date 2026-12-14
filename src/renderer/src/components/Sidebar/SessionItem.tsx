@@ -114,6 +114,7 @@ export const SessionItem = memo(function SessionItem({
     isWatching,
     needsAttention,
     waitingOnUser,
+    stalled,
     hasSummary,
     runningSubagents
   } = useSessionStore(
@@ -126,6 +127,7 @@ export const SessionItem = memo(function SessionItem({
         needsAttention: !!sess?.needsAttention,
         // A question or permission card is up: the agent is waiting on the user, not working.
         waitingOnUser: (sess?.pendingApprovals.length ?? 0) > 0,
+        stalled: !!sess?.stall,
         // A finished reply to review: the thread ends on an assistant message with text, not
         // on the user's own prompt or a tool call mid-turn.
         hasSummary: lastMessageIsReply(sess?.messages),
@@ -190,6 +192,7 @@ export const SessionItem = memo(function SessionItem({
     isSdkActive,
     isWatching,
     waitingOnUser,
+    stalled,
     runningSubagents
   })
   // The border flashes for something new to read: a finished reply, or a question waiting on
@@ -608,6 +611,18 @@ export const SessionItem = memo(function SessionItem({
               className="w-full text-left px-3 py-1.5 text-[13px] text-text-secondary hover:bg-bg-hover hover:text-text-primary transition-colors cursor-default"
             >
               Send to phone
+            </button>
+          )}
+          {stalled && (
+            <button
+              data-testid="SessionItem.restartStalled"
+              onClick={() => {
+                menu.close()
+                void window.api.restartStalledSession(info.sessionId)
+              }}
+              className="w-full text-left px-3 py-1.5 text-[13px] text-text-secondary hover:bg-bg-hover hover:text-text-primary transition-colors cursor-default"
+            >
+              Restart session
             </button>
           )}
           {isSdkActive && (

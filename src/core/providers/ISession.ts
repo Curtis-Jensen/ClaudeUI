@@ -7,7 +7,8 @@ import type {
   PermissionSuggestion,
   QueuedItem,
   SkillInfo,
-  SandboxSettings
+  SandboxSettings,
+  StallProbe
 } from '../../shared/types'
 import type { ResolvedCapabilities } from '../../shared/model-capabilities'
 import type { HostWindowHandle } from '../host'
@@ -158,6 +159,18 @@ export interface ISession {
    * Optional so a minimal test double need not carry it (absent = live).
    */
   isEngineLive?(): boolean
+
+  /**
+   * Host-side liveness facts for the stall monitor (stall-monitor.ts); `null` while no
+   * turn is running. Absent = the engine does not support stall detection.
+   */
+  stallProbe?(): StallProbe | null
+
+  /**
+   * Kill this session's engine process by PID and respawn it on the same session
+   * (`--resume`). Sends no prompt. Optional, alongside {@link stallProbe}.
+   */
+  restartStalled?(): Promise<void>
 
   /**
    * Taint and agent-turn budget (slice 1a) — read-only for the session tools

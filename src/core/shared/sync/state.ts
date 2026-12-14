@@ -29,7 +29,8 @@ import type {
   WorktreeInfo,
   EngineId,
   ModelRef,
-  MeteringSnapshot
+  MeteringSnapshot,
+  StallInfo
 } from '../../../shared/types'
 import type {
   AuthRequiredState,
@@ -61,6 +62,11 @@ export interface CanonicalSessionState {
    * so that either answer clears it on every client and a late joiner sees it.
    */
   contextPressure: ContextPressureBanner | null
+  /**
+   * The host's stall monitor judged this session's engine stalled, or null. Canonical so
+   * every client shows the same banner and a late joiner reads it from the snapshot.
+   */
+  stall: StallInfo | null
   taskNotifications: TaskNotification[]
   activeTasks: Record<string, ActiveTask>
   taskProgressMap: Record<string, TaskProgress>
@@ -164,6 +170,7 @@ export function emptySession(routingId: string, cwd = ''): CanonicalSessionState
     queue: [],
     heldCount: 0,
     contextPressure: null,
+    stall: null,
     taskNotifications: [],
     activeTasks: {},
     taskProgressMap: {},
@@ -245,6 +252,7 @@ export function fromSnapshot(snapshot: FullStateSnapshot): CanonicalState {
       queue: s.queue ?? [],
       heldCount: s.heldCount ?? 0,
       contextPressure: s.contextPressure ?? null,
+      stall: s.stall ?? null,
       taskNotifications: s.taskNotifications,
       activeTasks: s.activeTasks ?? {},
       taskProgressMap: s.taskProgressMap,
@@ -316,6 +324,7 @@ export function toSnapshot(state: CanonicalState, seq: number): FullStateSnapsho
       queue: s.queue,
       heldCount: s.heldCount,
       contextPressure: s.contextPressure,
+      stall: s.stall,
       taskNotifications: s.taskNotifications,
       activeTasks: s.activeTasks,
       taskProgressMap: s.taskProgressMap,

@@ -690,6 +690,7 @@ const WIRED: ReadonlyArray<{ method: string; channel: string; args: readonly unk
     args: ['nightly', 'run-1']
   },
   { method: 'cancelAutomationRun', channel: 'automation:cancel', args: ['nightly'] },
+  { method: 'restartStalledSession', channel: 'session:restart-stalled', args: ['rid-1'] },
   { method: 'dismissAutomationRun', channel: 'automation:dismiss-run', args: ['nightly', 'run-1'] },
   {
     method: 'sendAutomationMessage',

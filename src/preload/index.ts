@@ -183,6 +183,8 @@ const api: ClaudeAPI = {
   sendPrompt: (routingId: string, prompt: string, attachments?: AttachmentUpload[]) =>
     ipcRenderer.invoke('session:send', routingId, prompt, attachments),
   cancelSession: (routingId: string) => ipcRenderer.invoke('session:cancel', routingId),
+  restartStalledSession: (routingId: string) =>
+    ipcRenderer.invoke('session:restart-stalled', routingId),
   clearConversation: (routingId: string, permissionMode?: string) =>
     ipcRenderer.invoke('session:clear-conversation', routingId, permissionMode),
   interruptSession: (routingId: string) => ipcRenderer.invoke('session:interrupt', routingId),

@@ -124,6 +124,8 @@ export function createWebSocketApi(connection: RemoteConnection): ClaudeAPI {
       connection.invoke('session:send', routingId, prompt, attachments) as Promise<void>,
 
     cancelSession: (routingId) => connection.invoke('session:cancel', routingId) as Promise<void>,
+    restartStalledSession: (routingId) =>
+      connection.invoke('session:restart-stalled', routingId) as Promise<void>,
     clearConversation: (routingId, permissionMode) =>
       connection.invoke('session:clear-conversation', routingId, permissionMode) as Promise<void>,
 

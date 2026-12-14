@@ -697,7 +697,11 @@ export interface QueryOptions {
    * `sessionMirror`. They are taken off the stream, never queued for the
    * consumer. Must not throw; a throw is swallowed.
    */
-  onTranscriptMirror?: (frame: { type: 'transcript_mirror'; filePath: string; entries: unknown[] }) => void
+  onTranscriptMirror?: (frame: {
+    type: 'transcript_mirror'
+    filePath: string
+    entries: unknown[]
+  }) => void
   settingSources?: SettingSource[]
   includePartialMessages?: boolean
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | string
@@ -825,6 +829,13 @@ export interface QueryInput {
  * Matches the shape `for await (const msg of q) { ... }` + `q.interrupt()`.
  */
 export interface QueryHandle extends AsyncIterable<SDKMessage> {
+  // --- Process ------------------------------------------------------------
+  /** The cli.js child's PID; undefined when nothing was spawned (inert child). */
+  readonly pid: number | undefined
+  /** True once the child's `exit`, `close` or `error` fired. A PID is only
+   *  signalled while this is false, so a recycled PID is never hit. */
+  hasExited(): boolean
+
   // --- Turn / session control ---------------------------------------------
   interrupt(): Promise<unknown>
   /**

@@ -44,7 +44,8 @@ import type {
   WorktreeInfo,
   SlashCommandInfo,
   ToolReviewBlock,
-  PermissionDenialBlock
+  PermissionDenialBlock,
+  StallInfo
 } from '../../../shared/types'
 import { mergeContentBlocks, withoutToolUses } from '../../../shared/content-blocks'
 import { applyItemLifecycle, mergeItemContent, type ItemStreamTarget } from './item-stream'
@@ -133,6 +134,15 @@ function routingIdOf(event: ReducerEvent): string | undefined {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
+}
+
+/** A `session:stall` payload, or null when it is not one. */
+function parseStallInfo(value: unknown): StallInfo | null {
+  if (!isRecord(value)) return null
+  const { reason, detectedAt, lastActivityAt } = value
+  if (reason !== 'dead' && reason !== 'stopped' && reason !== 'silent') return null
+  if (typeof detectedAt !== 'number' || typeof lastActivityAt !== 'number') return null
+  return { reason, detectedAt, lastActivityAt }
 }
 
 /**
@@ -1050,12 +1060,15 @@ export function applyEvent(state: CanonicalState, event: ReducerEvent): Canonica
           status: { ...status, state: 'idle' as const },
           sdkActive: false,
           pendingApprovals: [],
-          activeTasks: {}
+          activeTasks: {},
+          // A stall is about a running turn; one that ended is no longer stalled.
+          stall: null
         }))
       }
 
       next = withSession(next, id, (s) => ({
         status,
+        ...(status.state === 'idle' ? { stall: null } : {}),
         // A turn that is running again is the proof the credential works, so the
         // owed sign-in is cleared HERE rather than on the auth event's own
         // schedule (ADR-068 §4). `disconnected` returns above and must not
@@ -1321,6 +1334,19 @@ export function applyEvent(state: CanonicalState, event: ReducerEvent): Canonica
       const banner = data === null ? null : parseContextPressureBanner(data)
       if (data !== null && banner === null) return state
       return withSession(state, routingId, () => ({ contextPressure: banner }))
+    }
+
+    // -----------------------------------------------------------------------
+    // Stalled session (host stall monitor)
+    // -----------------------------------------------------------------------
+    case 'session:stall': {
+      const routingId = routingIdOf(event)
+      if (!routingId || !state.sessions[routingId]) return state
+      const data = arg<unknown>(event, 1)
+      // null clears; anything else must be a StallInfo, or the event is ignored.
+      const stall = data === null ? null : parseStallInfo(data)
+      if (data !== null && stall === null) return state
+      return withSession(state, routingId, () => ({ stall }))
     }
 
     // -----------------------------------------------------------------------

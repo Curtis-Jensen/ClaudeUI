@@ -615,6 +615,23 @@ describe('session.ipc', () => {
       expect(sessionManagerSpies.cancel).toHaveBeenCalledWith('rid-1')
     })
 
+    it('session:restart-stalled clears the stall flag and calls the session’s restartStalled', async () => {
+      const restartStalled = vi.fn(async () => {})
+      sessionManagerSpies.get.mockReturnValueOnce({ ...sessionStub, restartStalled } as any)
+      const stalls: unknown[][] = []
+      const off = addSyncSubscriber((_seq, channel, args) => {
+        if (channel === 'session:stall') stalls.push(args)
+      })
+      try {
+        await harness.call('session:restart-stalled', 'rid-1')
+      } finally {
+        off()
+      }
+      expect(sessionManagerSpies.get).toHaveBeenCalledWith('rid-1')
+      expect(restartStalled).toHaveBeenCalledTimes(1)
+      expect(stalls).toEqual([['rid-1', null]])
+    })
+
     it('session:interrupt is registered and awaits manager.interrupt', async () => {
       await harness.call('session:interrupt', 'rid-1')
       expect(sessionManagerSpies.interrupt).toHaveBeenCalledWith('rid-1')

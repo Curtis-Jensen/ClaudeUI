@@ -60,6 +60,7 @@ const STATES = [
   'idle',
   'subagents',
   'attention',
+  'stalled',
   'watching',
   'inactive',
   'failed'

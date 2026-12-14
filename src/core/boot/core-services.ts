@@ -66,6 +66,7 @@ import { usageHubClient } from '../services/usage-hub/client'
 import { CHATGPT_PROVIDER_ID } from '../auth/auth-providers'
 import { addHostObserver, emitEvent, syncCore } from '../services/sync-host'
 import { makeDispatchParentLookup } from '../services/dispatch-parent-lookup'
+import { createStallMonitor } from '../services/stall-monitor'
 import { deliverDispatchResult, watchDispatchResultFlush } from '../services/dispatch-result-flush'
 import { sharedProviderService } from '../shared-providers'
 import { claimedOpencodeIds } from '../shared-providers/opencode-claims'
@@ -186,6 +187,11 @@ export function startCoreServices(options: CoreServicesOptions): CoreServices {
   // Sessions, config, git, usage, the canonical seeds and the file watchers.
   // Takes no window since 4d — see registerSessionIpc's doc comment.
   const sessionManager = registerSessionIpc(authDeps)
+
+  // The stalled-session detector: flags a running turn whose engine died, was
+  // stopped or went silent (advisory; the user restarts it). Its interval is
+  // unref'd, so it never holds the process open on the way out.
+  createStallMonitor({ manager: sessionManager, emit: emitEvent }).start()
 
   // Cross-engine dispatch (ADR-033 M2, opencode → Claude): thread the
   // caller-session lookup + dispatch function into OpencodeServerManager

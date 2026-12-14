@@ -535,6 +535,30 @@ export interface AccountRef {
   accountId?: string
 }
 
+/** Why the host judged a running session stalled (core/services/stall-monitor.ts). */
+export type StallReason = 'dead' | 'stopped' | 'silent'
+
+/** A stalled session, replicated on `session:stall` (null clears it). Advisory: nothing is killed. */
+export interface StallInfo {
+  reason: StallReason
+  detectedAt: number
+  lastActivityAt: number
+}
+
+/** Host-side liveness facts an engine session reports to the stall monitor. */
+export interface StallProbe {
+  running: boolean
+  turnStartedAt: number | null
+  lastActivityAt: number
+  pid: number | null
+  /** The engine process has already exited (its exit/close/error fired). */
+  processExited: boolean
+  openToolCount: number
+  /** An approval or question is waiting on the user. */
+  approvalParked: boolean
+  liveTaskCount: number
+}
+
 export interface SessionStatus {
   /** Native Codex policy is authoritative; shared PermissionMode does not apply. */
   codex?: import('./codex-types').CodexSessionState
@@ -1851,6 +1875,8 @@ interface SessionAPI {
   ): Promise<ForkAnchorResult>
   sendPrompt(routingId: string, prompt: string, attachments?: AttachmentUpload[]): Promise<void>
   cancelSession(routingId: string): Promise<void>
+  /** Kill a stalled session's engine process by PID and respawn it on the same session (no prompt). */
+  restartStalledSession(routingId: string): Promise<void>
   /**
    * Reset a session's conversation in place ("start fresh"). Emits the
    * replicated `session:conversation-cleared`; `permissionMode` is the mode a

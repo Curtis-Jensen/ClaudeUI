@@ -1075,7 +1075,8 @@ import type {
   ModelRef,
   MeteringSnapshot,
   RemoteAuthMethod,
-  StepUpIntent
+  StepUpIntent,
+  StallInfo
 } from './types'
 
 export interface PerSessionSnapshot {
@@ -1100,6 +1101,9 @@ export interface PerSessionSnapshot {
   /** The context-pressure banner above this session's composer (slice 4); `null` when none,
    *  and absent from an older server. */
   contextPressure?: ContextPressureBanner | null
+  /** The host judged this session's engine stalled; `null` when not, and absent from an
+   *  older server. */
+  stall?: StallInfo | null
   taskNotifications: TaskNotification[]
   /** Started-but-not-finished tasks (task_started with no task_notification
    *  yet) — without this a remote client that connects or resyncs mid-task

@@ -2582,6 +2582,65 @@ describe('reducer — session:context-pressure (the banner above the composer)',
   })
 })
 
+// ---------------------------------------------------------------------------
+// Stalled-session detector — the host's `session:stall` flag
+// ---------------------------------------------------------------------------
+
+describe('reducer — session:stall (the host stall monitor’s flag)', () => {
+  const stall = { reason: 'silent', detectedAt: 500, lastActivityAt: 100 } as const
+
+  it('sets the flag, clears it on null, and round-trips through the snapshot', () => {
+    const shown = fold([created(), ['session:stall', 'rid', stall]])
+    expect(shown.sessions['rid'].stall).toEqual(stall)
+    expect(toSnapshot(shown, 1).sessions['rid'].stall).toEqual(stall)
+    expect(fromSnapshot(toSnapshot(shown, 1)).sessions['rid'].stall).toEqual(stall)
+
+    const cleared = fold([['session:stall', 'rid', null]], shown)
+    expect(cleared.sessions['rid'].stall).toBeNull()
+    expect(toSnapshot(cleared, 1).sessions['rid'].stall).toBeNull()
+    // An older server's snapshot (no key) hydrates to none.
+    const { stall: _omitted, ...older } = toSnapshot(shown, 1).sessions['rid']
+    void _omitted
+    expect(
+      fromSnapshot({ ...toSnapshot(shown, 1), sessions: { rid: older } }).sessions['rid'].stall
+    ).toBeNull()
+  })
+
+  it.each(['disconnected', 'idle'] as const)('a `%s` status clears it', (state) => {
+    const shown = fold([
+      created(),
+      ['session:status', 'rid', status({ state: 'running' })],
+      ['session:stall', 'rid', stall]
+    ])
+    expect(fold([['session:status', 'rid', status({ state })]], shown).sessions['rid'].stall).toBe(
+      null
+    )
+  })
+
+  it('a `running` status leaves it alone', () => {
+    const shown = fold([created(), ['session:stall', 'rid', stall]])
+    const next = fold([['session:status', 'rid', status({ state: 'running' })]], shown)
+    expect(next.sessions['rid'].stall).toEqual(stall)
+  })
+
+  it('is a ringed replicated channel that canonical folds', () => {
+    expect(channelSpec('session:stall')).toMatchObject({
+      cls: 'replicated',
+      ring: true,
+      canonical: true
+    })
+  })
+
+  it('ignores a malformed flag and a session it does not know', () => {
+    const base = fold([created(), ['session:stall', 'rid', stall]])
+    expect(
+      fold([['session:stall', 'rid', { reason: 'bored', detectedAt: 1, lastActivityAt: 1 }]], base)
+    ).toBe(base)
+    expect(fold([['session:stall', 'rid', { reason: 'dead' }]], base)).toBe(base)
+    expect(fold([['session:stall', 'ghost', stall]], base)).toBe(base)
+  })
+})
+
 describe('reducer — host-instruction prompts (slice 1a)', () => {
   it('marks a user row built from a host-instruction, and only that one', () => {
     const s = fold([

@@ -16,6 +16,7 @@ const base: SessionDotInput = {
   isSdkActive: false,
   isWatching: false,
   waitingOnUser: false,
+  stalled: false,
   runningSubagents: 0
 }
 const derive = (o: Partial<SessionDotInput>): string => deriveSessionDotState({ ...base, ...o })
@@ -52,6 +53,16 @@ describe('deriveSessionDotState', () => {
     )
   })
 
+  it('a stalled session is `stalled`: after attention, before running', () => {
+    const running = { isRunning: true, isSdkActive: true, runningSubagents: 1 }
+    expect(derive({ ...running, stalled: true })).toBe('stalled')
+    expect(derive({ ...running, stalled: true, needsAttention: true })).toBe('attention')
+    // The open thread never shows attention, but still shows the stall.
+    expect(derive({ ...running, stalled: true, needsAttention: true, active: true })).toBe(
+      'stalled'
+    )
+  })
+
   it('the active session does not show attention', () => {
     expect(derive({ active: true, needsAttention: true, isSdkActive: true })).toBe('idle')
   })
@@ -67,6 +78,7 @@ describe('statusDotLabel', () => {
     expect(statusDotLabel('running', 0)).toBe('Working')
     expect(statusDotLabel('inactive', 0)).toBe('Not running')
     expect(statusDotLabel('failed', 0)).toBe('Failed')
+    expect(statusDotLabel('stalled', 0)).toBe('Stalled — engine stopped responding')
   })
 
   it('appends the background-task count, singular and plural (X-Agents, shells and monitors too)', () => {

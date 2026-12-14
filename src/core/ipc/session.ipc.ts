@@ -329,6 +329,7 @@ const SESSION_IPC_CHANNELS = [
   'session:resolve-fork-anchor',
   'session:send',
   'session:cancel',
+  'session:restart-stalled',
   'session:interrupt',
   'session:approval-response',
   'session:approve-blocked',
@@ -629,6 +630,20 @@ export function registerSessionIpc(authDeps: AuthCommandDeps): SessionManager {
     sessionIdArg: 0,
     handler: (routingId: string) => {
       manager.cancel(routingId)
+    }
+  })
+
+  // "Restart session" on a stalled session: kill its engine process by PID and
+  // respawn it on the same session. The banner clears at once; the stall monitor
+  // flags it again if the new process stalls too.
+  handleIpc({
+    channel: 'session:restart-stalled',
+    capability: 'chat',
+    kind: 'command',
+    sessionIdArg: 0,
+    handler: async (routingId: string) => {
+      emitEvent('session:stall', [routingId, null])
+      await manager.get(routingId)?.restartStalled?.()
     }
   })
 

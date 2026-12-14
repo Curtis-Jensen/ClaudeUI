@@ -1,6 +1,7 @@
 import { create, type StoreApi, type UseBoundStore } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
 import { VOICE_LANGUAGES } from '../../../shared/types'
+import type { StallInfo } from '../../../shared/types'
 import {
   carriesPicksIntoNewSessions,
   claudeAliasForModel,
@@ -1265,6 +1266,9 @@ export interface PerSessionState {
   /** The context-pressure banner above this session's composer (slice 4), replicated
    *  from main — `null` when there is none. */
   contextPressure: ContextPressureBanner | null
+  /** The host's stall monitor judged this session's engine stalled, replicated from main —
+   *  `null` when it is not. */
+  stall: StallInfo | null
   draftText: string
   /** Per-session unsent attachments (mirrors draftText). Scoped so a file added
    *  in session A can never be sent from B, and is restored on return to A. */
@@ -1368,6 +1372,7 @@ export const EMPTY_SESSION_STATE: PerSessionState = {
   queuedItems: [],
   heldCount: 0,
   contextPressure: null,
+  stall: null,
   draftText: '',
   draftAttachments: [],
   selectedModel: 'default',

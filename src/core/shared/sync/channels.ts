@@ -209,6 +209,12 @@ export const CHANNEL_SPECS: Readonly<Record<string, ChannelSpec>> = {
     canonical: true,
     why: 'Context-pressure banner above a session’s composer (slice 4): a replace of one small object, null to clear. Canonical so that an answer on any client clears it on every client and a late joiner reads it from the snapshot; it is carried on PerSessionSnapshot as `contextPressure`.'
   },
+  'session:stall': {
+    cls: 'replicated',
+    ring: true,
+    canonical: true,
+    why: 'Stalled-session flag from the host’s stall monitor: a replace of one small object, null to clear. Detection is host-side only (never a renderer heuristic); canonical so every client shows the same dot and banner and a late joiner reads it from the snapshot (PerSessionSnapshot `stall`).'
+  },
   'session:approval-request': {
     cls: 'replicated',
     ring: true,

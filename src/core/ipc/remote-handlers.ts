@@ -453,6 +453,17 @@ export function registerRemoteHandlers(
   })
 
   handleRemote({
+    channel: 'session:restart-stalled',
+    capability: 'chat',
+    kind: 'command',
+    sessionIdArg: 0,
+    handler: async (routingId: string) => {
+      emitEvent('session:stall', [routingId, null])
+      await manager.get(routingId)?.restartStalled?.()
+    }
+  })
+
+  handleRemote({
     channel: 'session:interrupt',
     capability: 'chat',
     kind: 'command',

@@ -294,6 +294,14 @@ html[data-shell='web'] #root {
 .status-dot[data-state='attention'] {
   --dot-color: var(--color-warning);
 }
+/* The host's stall monitor says the engine stopped responding. Steady orange,
+   apart from attention's yellow; a light override keeps it at 3:1. */
+.status-dot[data-state='stalled'] {
+  --dot-color: #fb923c;
+}
+[data-theme='light'] .status-dot[data-state='stalled'] {
+  --dot-color: #c2410c;
+}
 .status-dot[data-state='watching'] {
   --dot-color: #60a5fa;
 }

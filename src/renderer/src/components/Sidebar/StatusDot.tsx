@@ -2,6 +2,7 @@ import { useClockPhase } from '../../lib/clock-phase'
 
 export const SESSION_DOT_STATES = [
   'attention',
+  'stalled',
   'running',
   'subagents',
   'idle',
@@ -28,6 +29,8 @@ export interface SessionDotInput {
    * question the user has already looked at and left open stops asking for them.
    */
   waitingOnUser: boolean
+  /** The host's stall monitor flagged this session's engine (replicated `stall`). */
+  stalled: boolean
   /**
    * Running background tasks that will wake the agent: subagents, shells, monitors and
    * dispatched X-Agents (see `countDotTasks`, which also decides what a session whose engine
@@ -46,6 +49,7 @@ export interface SessionDotInput {
  */
 export function deriveSessionDotState(i: SessionDotInput): SessionDotState {
   if (i.needsAttention && !i.active) return 'attention'
+  if (i.stalled) return 'stalled'
   if (i.isRunning && !i.waitingOnUser) return 'running'
   if (i.runningSubagents > 0) return 'subagents'
   if (i.isSdkActive) return 'idle'
@@ -55,6 +59,7 @@ export function deriveSessionDotState(i: SessionDotInput): SessionDotState {
 
 const LABELS: Record<SessionDotState, string> = {
   attention: 'Needs attention',
+  stalled: 'Stalled — engine stopped responding',
   running: 'Working',
   subagents: 'Background tasks working',
   idle: 'Idle',

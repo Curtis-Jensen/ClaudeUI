@@ -551,7 +551,16 @@ export function query(input: QueryInput): QueryHandle {
     queue.finish(err)
   })
 
-  const handle = makeHandle(queue, control, child, options, initPromise, wireLog, killChild)
+  const handle = makeHandle(
+    queue,
+    control,
+    child,
+    options,
+    initPromise,
+    wireLog,
+    killChild,
+    () => childClosed
+  )
 
   // Registered last, once the handle that pushes a token exists. Unregistered
   // on the child's exit, close or spawn error (detachHostToken above), so a
@@ -860,11 +869,12 @@ export function isCleanExit(
 export function makeHandle(
   queue: MessageQueue,
   control: ControlChannel,
-  _child: ChildProcess,
+  child: ChildProcess,
   options: QueryOptions,
   initResponse: Promise<Record<string, unknown>>,
   wireLog: WireLog,
-  killChild: () => void
+  killChild: () => void,
+  hasExited: () => boolean = () => false
 ): QueryHandle {
   const pickInit = async <T>(field: string): Promise<T[]> => {
     const r = await initResponse
@@ -872,6 +882,8 @@ export function makeHandle(
     return Array.isArray(v) ? (v as T[]) : []
   }
   const handle: QueryHandle = {
+    pid: child.pid,
+    hasExited,
     [Symbol.asyncIterator](): AsyncIterator<SDKMessage> {
       return {
         next: () => queue.next(),

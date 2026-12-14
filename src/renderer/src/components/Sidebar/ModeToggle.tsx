@@ -48,6 +48,7 @@ export function ModeToggle({
           isSdkActive: !!sess.sdkActive,
           isWatching: !!sess.isWatching,
           waitingOnUser,
+          stalled: !!sess.stall,
           runningSubagents
         })
         const shine =
