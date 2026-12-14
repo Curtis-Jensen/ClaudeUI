@@ -5,7 +5,30 @@
  * Case words, and a title without one is never touched.
  */
 import { describe, it, expect } from 'vitest'
-import { formatTicketTitle } from '../ticket-title'
+import { formatTicketTitle, shortenTicketLinks } from '../ticket-title'
+
+describe('shortenTicketLinks', () => {
+  const link =
+    'https://linear.app/jobnimbus/issue/CORE-10675/define-multi-select-picklist-custom-field-backend-contract'
+
+  it("drops a Linear link's slug when the user said what they want", () => {
+    expect(shortenTicketLinks(`Go through the API endpoints for this with me:\n${link}`)).toBe(
+      'Go through the API endpoints for this with me:\nCORE-10675'
+    )
+  })
+
+  it('keeps the slug as the topic when the message is little more than the link', () => {
+    expect(shortenTicketLinks(link)).toBe(
+      'CORE-10675 (define multi select picklist custom field backend contract)'
+    )
+  })
+
+  it('shrinks a PR link to PR# and its number', () => {
+    expect(
+      shortenTicketLinks('review the rounding fix https://github.com/JobNimbus/web/pull/3797/files')
+    ).toBe('review the rounding fix PR#3797')
+  })
+})
 
 describe('formatTicketTitle', () => {
   it('moves a leading ticket ID to the end and Title Cases the words', () => {

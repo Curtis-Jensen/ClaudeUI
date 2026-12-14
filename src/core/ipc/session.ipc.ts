@@ -128,7 +128,7 @@ import { openrouterCommands, OPENROUTER_CHANNELS } from './openrouter-commands'
 import { harnessCommands, HARNESS_CHANNELS } from './harness-commands'
 import { voicePackCommands, VOICE_PACK_CHANNELS } from './voice-pack-commands'
 import type { ProgressReporter } from '../../shared/remote-protocol'
-import { formatTicketTitle } from '../../shared/ticket-title'
+import { formatTicketTitle, shortenTicketLinks } from '../../shared/ticket-title'
 import {
   sendPrompt,
   getBlob,
@@ -188,6 +188,7 @@ const TITLE_STEP_TIMEOUT_MS = 30_000
 /** Extra rules put ahead of the conversation text when asking for a title. */
 const TITLE_INSTRUCTIONS = [
   'Start the title with one emoji that fits the topic.',
+  "Name it after what the user asked to do in their own words, not after a linked ticket's or PR's name.",
   'If the conversation is about a pull request, never title it with just the PR number:',
   'write what the pull request does in a few Title Case words, then "PR#" and the number',
   'with no spaces (e.g. "Fix Invoice Rounding PR#3797").',
@@ -249,9 +250,12 @@ async function generateTitle(conversationText: string): Promise<string | null> {
     }
     const result = await withDeadline(
       'generateSessionTitle',
-      handle.generateSessionTitle(`${TITLE_INSTRUCTIONS}\n\n${conversationText}`, {
-        persist: false
-      })
+      handle.generateSessionTitle(
+        `${TITLE_INSTRUCTIONS}\n\n${shortenTicketLinks(conversationText)}`,
+        {
+          persist: false
+        }
+      )
     )
     step(`cli.js answered ${JSON.stringify(result)}`)
     const title =

@@ -1,5 +1,5 @@
 import * as fs from 'fs'
-import { formatTicketTitle } from '../../shared/ticket-title'
+import { formatTicketTitle, shortenTicketLinks } from '../../shared/ticket-title'
 import { engineInstalled } from '../harness/resolve'
 import { codexCommands } from './codex-commands'
 import { readSessionHistory as loadSessionHistory, historyFor } from '../services/engine-history'
@@ -292,13 +292,14 @@ async function generateTitle(conversationText: string): Promise<string | null> {
       ): Promise<{ title?: string | null } | unknown>
     }
     const result = await handle.generateSessionTitle(
-      'If the conversation is about a pull request, never title it with just the PR number: ' +
+      "Name it after what the user asked to do in their own words, not after a linked ticket's or PR's name. " +
+        'If the conversation is about a pull request, never title it with just the PR number: ' +
         'write what the pull request does in a few Title Case words, then "PR#" and the number ' +
         'with no spaces (e.g. "Fix Invoice Rounding PR#3797"). ' +
         'Do the same for a Linear ticket: never title it with just the ticket ID; write what the ' +
         'ticket is about in a few Title Case words, then the ticket ID as written ' +
         '(e.g. "Fix Invoice Rounding ONB-1234").\n\n' +
-        conversationText,
+        shortenTicketLinks(conversationText),
       { persist: false }
     )
     const title =

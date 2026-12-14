@@ -38,6 +38,32 @@ function titleCase(text: string): string {
     .join(' ')
 }
 
+const LINEAR_LINK =
+  /https?:\/\/linear\.app\/[^/\s]+\/issue\/([A-Z][A-Z0-9]*-\d+)(?:\/([\w-]+))?\S*/g
+const PR_LINK = /https?:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/(\d+)\S*/g
+/** Fewer of the user's own words than this, and a Linear link's slug is kept as the topic. */
+const MIN_OWN_WORDS = 3
+
+/**
+ * Shrink Linear and PR links in the text sent to the title model to their ID
+ * ("CORE-10675", "PR#3797"), so the title follows what the user asked rather
+ * than the ticket's own name in the link's slug. When the user wrote little
+ * besides the link, the slug is kept in brackets as the only topic there is.
+ */
+export function shortenTicketLinks(text: string): string {
+  const ownWords = text
+    .replace(LINEAR_LINK, ' ')
+    .replace(PR_LINK, ' ')
+    .split(/\s+/)
+    .filter(Boolean).length
+  const keepSlug = ownWords < MIN_OWN_WORDS
+  return text
+    .replace(LINEAR_LINK, (_, id: string, slug?: string) =>
+      keepSlug && slug ? `${id} (${slug.replace(/-/g, ' ')})` : id
+    )
+    .replace(PR_LINK, (_, n: string) => `PR#${n}`)
+}
+
 /** Move a Linear ticket ID to the end of `title` and Title Case the rest; titles without one are returned as is. */
 export function formatTicketTitle(title: string): string {
   const id = title.match(TICKET_ID)?.[0]
