@@ -27,11 +27,13 @@ import { ExpandableText } from './ExpandableText'
 import { ExplainEdit, patchToBeforeAfter } from './ExplainEdit'
 import { TOOL_OUTPUT_SCOPE } from '../../ChatSearch/search-scope'
 import type { KindBodyProps } from './types'
+import { useSessionStore } from '../../../../stores/session-store'
 import type { FileDiff } from '../../../../../../shared/types'
 
 const DEFAULT_MAX_CHARS = 5000
 
 export function FileDiffSections({ files }: { files: FileDiff[] }): React.JSX.Element {
+  const uiFontScale = useSessionStore((s) => s.settings.uiFontScale)
   return (
     <div className="flex flex-col gap-3">
       {files.map((file) => (
@@ -39,7 +41,9 @@ export function FileDiffSections({ files }: { files: FileDiff[] }): React.JSX.El
           key={file.path}
           data-testid="FileEditBody.file"
           data-path={file.path}
-          className="flex flex-col gap-1.5 h-[70vh]"
+          className="flex flex-col gap-1.5"
+          // eslint-disable-next-line no-restricted-syntax -- divides by uiFontScale
+          style={{ height: `calc(70vh / ${uiFontScale})` }}
         >
           <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-text-secondary">
             <span className="truncate">{shorten(file.path)}</span>

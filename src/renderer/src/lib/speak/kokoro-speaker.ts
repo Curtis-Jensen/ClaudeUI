@@ -39,8 +39,13 @@ const PRONUNCIATIONS: Array<[RegExp, string]> = [
   [/\bCLUD\b/g, 'Clud']
 ]
 
-/** Emoji and their glue (joiners, variation selectors, skin tones, flags, keycaps): the voice would read them out or choke. */
-const EMOJI = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}‍️⃣]/gu
+/**
+ * Emoji and their glue (joiners, variation selectors, skin tones, flags, keycaps): the voice
+ * would read them out or choke. The glue is named by property (Join_Control, Variation_Selector,
+ * Me for the keycap) so no invisible characters sit in the source.
+ */
+const EMOJI =
+  /[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\p{Join_Control}\p{Variation_Selector}\p{Me}]/gu
 
 function respellForVoice(text: string): string {
   return PRONUNCIATIONS.reduce((said, [word, spoken]) => said.replace(word, spoken), text)

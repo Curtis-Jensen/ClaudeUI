@@ -263,7 +263,9 @@ describe('MessageBubble', () => {
         content: [
           makeToolUseBlock('Bash', { command: 'sed -i "" s/a/b/ /p/a.txt' }, toolUseId),
           {
-            ...makeToolResultBlock(toolUseId, ''),
+            type: 'tool_result',
+            toolUseId,
+            toolResult: '',
             fileDiffs: [
               {
                 path: '/p/a.txt',

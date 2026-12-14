@@ -92,7 +92,7 @@ describe('MermaidDiagram — lazy mermaid core', () => {
     const { MermaidDiagram } = await import('../MermaidDiagram')
     const { buildMermaidInitConfig, resolveThemeConfig, THEME_CONFIGS } =
       await import('../mermaid-themes')
-    const { useSessionStore } = await import('../../../stores/session-store')
+    const { resolveTheme, useSessionStore } = await import('../../../stores/session-store')
 
     // Importing the component must not pull mermaid in; a static import would
     // have run the mock factory during its own import phase.
@@ -124,7 +124,7 @@ describe('MermaidDiagram — lazy mermaid core', () => {
     // a claim about a diagram the app does not render.
     const { theme, mermaidTheme } = useSessionStore.getState().settings
     expect(initialize).toHaveBeenCalledWith(
-      buildMermaidInitConfig(resolveThemeConfig(mermaidTheme ?? 'auto', theme))
+      buildMermaidInitConfig(resolveThemeConfig(mermaidTheme ?? 'auto', resolveTheme(theme)))
     )
     // ...and it really is the audited palette, not a bare base theme.
     const passed = initialize.mock.calls[0][0]

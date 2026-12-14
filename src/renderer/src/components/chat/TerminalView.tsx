@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { useResolvedTheme } from '../../lib/use-resolved-theme'
 import { AnsiUp } from 'ansi_up'
-import { useSessionStore, type ThemeId } from '../../stores/session-store'
+import type { ThemeId } from '../../stores/session-store'
 import { useStickToBottom } from '../../hooks/useStickToBottom'
 import { TERMINAL_BOX_MAX_HEIGHT } from './terminal-box'
 

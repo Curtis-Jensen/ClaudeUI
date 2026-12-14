@@ -33,7 +33,7 @@
 
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react'
 import type { ChatMessage } from '../../../../../shared/types'
-import { useActiveSession, useSessionStore } from '../../../stores/session-store'
+import { resolveTheme, useActiveSession, useSessionStore } from '../../../stores/session-store'
 import { ImageViewerOverlay, type ViewerSvgImage } from '../../shared/ImageViewer'
 import { engineToolMap } from '../tool-registry/engine-tool-maps'
 import { resolveThemeConfig, type MermaidThemeConfig } from '../mermaid-themes'
@@ -173,7 +173,7 @@ export function DiagramGalleryProvider({
     if (clicked < 0) return false
 
     const { mermaidTheme, theme } = useSessionStore.getState().settings
-    const themeConfig = resolveThemeConfig(mermaidTheme ?? 'auto', theme)
+    const themeConfig = resolveThemeConfig(mermaidTheme ?? 'auto', resolveTheme(theme))
     const themeKey = themeKeyOf(themeConfig)
 
     // Concurrent by design. mermaid's module is a singleton and `initialize` is

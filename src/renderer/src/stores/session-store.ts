@@ -1,4 +1,4 @@
-import { create } from 'zustand'
+import { create, type StoreApi, type UseBoundStore } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
 import { VOICE_LANGUAGES } from '../../../shared/types'
 import {
@@ -2448,7 +2448,11 @@ export interface SessionState {
   clearBtw: (routingId: string) => void
 }
 
-export const useSessionStore = create<SessionState>((set, get) => ({
+// Annotated because actions such as editFromMessage read the store back inside its
+// own initializer; without it TypeScript silently types the whole store as `any`.
+type SessionStore = UseBoundStore<StoreApi<SessionState>>
+
+export const useSessionStore: SessionStore = create<SessionState>((set, get) => ({
   activeSessionId: null,
   sessions: {},
   directories: [],
