@@ -157,7 +157,7 @@ function EyeDrawing({ eye, cx, side }: { eye: Eye; cx: number; side: 'left' | 'r
           fill="none"
           stroke={WHITE}
           strokeWidth={2.6}
-          strokeLinecap="round"
+          strokeLinecap="butt"
           transform={turn}
         />
       )
@@ -168,7 +168,7 @@ function EyeDrawing({ eye, cx, side }: { eye: Eye; cx: number; side: 'left' | 'r
           fill="none"
           stroke={WHITE}
           strokeWidth={2.6}
-          strokeLinecap="round"
+          strokeLinecap="butt"
           transform={turn}
         />
       )
