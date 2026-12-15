@@ -41,7 +41,7 @@ type EyeShape =
   | { kind: 'oval'; rx: number; ry: number }
   /** A round ring with a pale middle, wide with surprise. */
   | { kind: 'ring'; r: number }
-  /** A half circle, flat side down (happy), or a bowl-shaped arc drawn as one stroke (content). */
+  /** A rounded arch (happy) or a bowl-shaped arc (content): a closed eye drawn as one stroke. */
   | { kind: 'arch' }
   | { kind: 'bowl' }
   /** A half-shut eye: flat on top, round underneath. */
@@ -150,11 +150,14 @@ function EyeDrawing({ eye, cx, side }: { eye: Eye; cx: number; side: 'left' | 'r
         />
       )
     case 'arch':
-      // A half circle: round on top, flat underneath.
+      // A line bent into a smooth half circle, round across the top.
       return (
         <path
-          d={`M${x - 5.2} ${y + 2.6} A5.2 5.2 0 0 1 ${x + 5.2} ${y + 2.6} Z`}
-          fill={WHITE}
+          d={`M${x - 4.6} ${y + 2.3} A4.6 4.6 0 0 1 ${x + 4.6} ${y + 2.3}`}
+          fill="none"
+          stroke={WHITE}
+          strokeWidth={3.4}
+          strokeLinecap="round"
           transform={turn}
         />
       )
