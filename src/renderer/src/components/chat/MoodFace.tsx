@@ -156,7 +156,7 @@ function EyeDrawing({ eye, cx, side }: { eye: Eye; cx: number; side: 'left' | 'r
           d={`M${x - 4.6} ${y + 2.3} A4.6 4.6 0 0 1 ${x + 4.6} ${y + 2.3}`}
           fill="none"
           stroke={WHITE}
-          strokeWidth={3.4}
+          strokeWidth={2.6}
           strokeLinecap="round"
           transform={turn}
         />
@@ -167,7 +167,7 @@ function EyeDrawing({ eye, cx, side }: { eye: Eye; cx: number; side: 'left' | 'r
           d={`M${x - 4.6} ${y - 2.3} A4.6 4.6 0 0 0 ${x + 4.6} ${y - 2.3}`}
           fill="none"
           stroke={WHITE}
-          strokeWidth={3.4}
+          strokeWidth={2.6}
           strokeLinecap="round"
           transform={turn}
         />
