@@ -153,7 +153,7 @@ function EyeDrawing({ eye, cx, side }: { eye: Eye; cx: number; side: 'left' | 'r
       // A line bent into a smooth half circle, round across the top.
       return (
         <path
-          d={`M${x - 4.6} ${y + 2.3} A4.6 4.6 0 0 1 ${x + 4.6} ${y + 2.3}`}
+          d={`M${x - 3.6} ${y + 1.8} A3.6 3.6 0 0 1 ${x + 3.6} ${y + 1.8}`}
           fill="none"
           stroke={WHITE}
           strokeWidth={2.6}
@@ -164,7 +164,7 @@ function EyeDrawing({ eye, cx, side }: { eye: Eye; cx: number; side: 'left' | 'r
     case 'bowl':
       return (
         <path
-          d={`M${x - 4.6} ${y - 2.3} A4.6 4.6 0 0 0 ${x + 4.6} ${y - 2.3}`}
+          d={`M${x - 3.6} ${y - 1.8} A3.6 3.6 0 0 0 ${x + 3.6} ${y - 1.8}`}
           fill="none"
           stroke={WHITE}
           strokeWidth={2.6}
