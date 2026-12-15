@@ -15,7 +15,7 @@ const GEAR_PATH =
 
 /** Chat / Code tabs at the top of the sidebar. Each tab shows the same signals its rows do:
  *  a turning gear while any of its threads is working, and the border shine while any has
- *  a finished reply waiting to be read. A hidden thread that gets one is unhidden, so its
+ *  a finished reply waiting to be read (only on the tab that isn't open). A hidden thread that gets one is unhidden, so its
  *  row comes back to be read. */
 export function ModeToggle({
   appMode,
@@ -74,9 +74,12 @@ export function ModeToggle({
     if (status.hiddenShining) unhideSession(status.hiddenShining)
   }, [status.hiddenShining, unhideSession])
 
+  // The open tab never shines: its rows are already on screen to show the waiting reply.
+  const chatShine = status.chatShine && appMode !== 'chat'
+  const codeShine = status.codeShine && appMode !== 'code'
   // One phase per tab, each on the page's clock like the rows, so the tabs and rows glow together.
-  const chatShinePhase = useClockPhase(status.chatShine, SHINE_CYCLE_S)
-  const codeShinePhase = useClockPhase(status.codeShine, SHINE_CYCLE_S)
+  const chatShinePhase = useClockPhase(chatShine, SHINE_CYCLE_S)
+  const codeShinePhase = useClockPhase(codeShine, SHINE_CYCLE_S)
 
   return (
     <div
@@ -91,7 +94,7 @@ export function ModeToggle({
           <button
             key={m}
             data-testid={`Sidebar.mode.${m}`}
-            data-shine={status[`${m}Shine`]}
+            data-shine={m === 'chat' ? chatShine : codeShine}
             style={
               {
                 '--shine-phase': m === 'chat' ? chatShinePhase : codeShinePhase

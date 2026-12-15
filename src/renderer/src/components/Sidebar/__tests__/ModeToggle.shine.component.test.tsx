@@ -45,6 +45,13 @@ describe('ModeToggle shine', () => {
     expect(screen.getByTestId('Sidebar.mode.code').getAttribute('data-shine')).toBe('true')
   })
 
+  it('does not shine the tab that is already open', () => {
+    seedUnreadReply([])
+    render(<ModeToggle appMode="code" onSetAppMode={() => {}} activeSessionId={null} />)
+
+    expect(screen.getByTestId('Sidebar.mode.code').getAttribute('data-shine')).toBe('false')
+  })
+
   it('unhides a hidden thread with an unread reply, so its row shows to be read', () => {
     seedUnreadReply(['s-1', 's-other'])
     render(<ModeToggle appMode="chat" onSetAppMode={() => {}} activeSessionId={null} />)
