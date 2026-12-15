@@ -153,7 +153,7 @@ function EyeDrawing({ eye, cx, side }: { eye: Eye; cx: number; side: 'left' | 'r
       // A line bent into a smooth half circle, round across the top.
       return (
         <path
-          d={`M${x - 5.8} ${y + 2.9} A5.8 5.8 0 0 1 ${x + 5.8} ${y + 2.9}`}
+          d={`M${x - 5.8} ${y + 0.4} A5.8 5.8 0 0 1 ${x + 5.8} ${y + 0.4}`}
           fill="none"
           stroke={WHITE}
           strokeWidth={2.6}
