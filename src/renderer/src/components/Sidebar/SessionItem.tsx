@@ -368,7 +368,7 @@ export const SessionItem = memo(function SessionItem({
           </span>
         )}
         {pr.state !== 'none' && <BranchPrIcon state={pr.state} url={pr.url} />}
-        {dotState === 'running' && (
+        {(dotState === 'running' || dotState === 'subagents') && (
           <svg
             data-testid="SessionItem.gear"
             aria-label="Working"

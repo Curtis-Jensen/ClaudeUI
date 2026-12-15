@@ -62,7 +62,7 @@ export function ModeToggle({
         }
         const mode: Mode =
           chatDir && sess.cwd && isInsideOrEqual(chatDir, sess.cwd) ? 'chat' : 'code'
-        if (dotState === 'running') out[`${mode}Running`] = true
+        if (dotState === 'running' || dotState === 'subagents') out[`${mode}Running`] = true
         if (shine) out[`${mode}Shine`] = true
       }
       return out
