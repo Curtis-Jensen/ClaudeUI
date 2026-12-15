@@ -3,8 +3,9 @@ import type { Mood } from '../../../../shared/mood'
 import { NO_GAZE, type Gaze } from '../../lib/face-gaze'
 
 /**
- * A cartoon face: a flat orange circle with two solid dark eyes in the top third of the head.
- * No pupils, no brows, no shine. The mood is told by the shape of the eyes alone (round,
+ * A cartoon face: a flat orange circle with a white rim and two solid round white eyes across
+ * the middle of the head. No pupils, no brows, no shine. The mood is told by the shape of the
+ * eyes alone (round,
  * tall, squinting, arched, half shut, tilted) and by a small mark beside the head: a tear,
  * a sweat drop, sparkles, thought dots. Each mood also moves a little in its own way, and the
  * open eyes turn toward the pointer.
@@ -19,14 +20,15 @@ const OUTLINE = `color-mix(in srgb, ${ORANGE} 60%, black)`
 const HEAD_LIGHT = `color-mix(in srgb, ${ORANGE} 78%, white)`
 const HEAD_DEEP = `color-mix(in srgb, ${ORANGE} 76%, black)`
 const INK = 'var(--thread-ink, #2a1405)'
+// The eyes and the rim of the head.
+const WHITE = '#ffffff'
 const CREAM = 'var(--thread-cream, #fff4dc)'
 const SPARK = '#fff3b0'
 const WATER = '#9fd8ff'
 const HAIR = '#5a3416'
 
-// A 48 by 48 drawing. The head spans rows 2 to 46, so its top third ends near row 17: the eyes
-// are centred on row 15.
-const EYE_Y = 15
+// A 48 by 48 drawing. The head spans rows 2 to 46, so its middle is row 24: the eyes sit on it.
+const EYE_Y = 24
 const LEFT_X = 16
 const RIGHT_X = 32
 
@@ -71,14 +73,14 @@ type Look = {
   marks?: readonly Mark[]
 }
 
-const OVAL: Eye = { shape: { kind: 'oval', rx: 4, ry: 5.8 } }
+const OVAL: Eye = { shape: { kind: 'oval', rx: 5, ry: 5 } }
 
 const LOOKS: Record<Mood, Look> = {
   calm: { left: OVAL, motion: 'face-breathe' },
   happy: { left: { shape: { kind: 'arch' } }, closed: true, motion: 'face-bounce' },
   proud: { left: { shape: { kind: 'bowl' } }, closed: true, motion: 'face-nod' },
   excited: {
-    left: { shape: { kind: 'oval', rx: 4.7, ry: 7.4 } },
+    left: { shape: { kind: 'oval', rx: 6.2, ry: 6.2 } },
     motion: 'face-bounce-fast',
     marks: [
       { x: 5, y: 7, color: SPARK, kind: 'spark' },
@@ -88,14 +90,14 @@ const LOOKS: Record<Mood, Look> = {
   },
   curious: {
     left: OVAL,
-    right: { shape: { kind: 'oval', rx: 4.5, ry: 7 }, dy: -1.5 },
+    right: { shape: { kind: 'oval', rx: 5.8, ry: 5.8 }, dy: -1.5 },
     motion: 'face-tilt'
   },
   thinking: {
     // One eye squints and the other is raised and wide, as with one brow down: a skeptical look,
     // turned up and away.
-    left: { shape: { kind: 'lidded', rx: 4.4, ry: 5 }, dy: 1.5 },
-    right: { shape: { kind: 'oval', rx: 4.2, ry: 6.6 }, dy: -1.5 },
+    left: { shape: { kind: 'lidded', rx: 5, ry: 5 }, dy: 1.5 },
+    right: { shape: { kind: 'oval', rx: 5.6, ry: 5.6 }, dy: -1.5 },
     shift: [-1.5, -1.5],
     gazeScale: 0.35,
     motion: 'face-sway',
@@ -104,23 +106,23 @@ const LOOKS: Record<Mood, Look> = {
   focused: { left: { shape: { kind: 'oval', rx: 5.4, ry: 3 } }, motion: 'face-still' },
   surprised: { left: { shape: { kind: 'ring', r: 5.6 } }, motion: 'face-pop' },
   worried: {
-    left: { shape: { kind: 'oval', rx: 3.7, ry: 5 }, tilt: -14, dy: 1 },
+    left: { shape: { kind: 'oval', rx: 4.6, ry: 4.6 }, dy: 1 },
     motion: 'face-shiver',
-    marks: [{ x: 40, y: 15, color: WATER, kind: 'drop' }]
+    marks: [{ x: 41, y: 15, color: WATER, kind: 'drop' }]
   },
   sad: {
-    left: { shape: { kind: 'oval', rx: 3.7, ry: 4.8 }, tilt: 16, dy: 2 },
+    left: { shape: { kind: 'oval', rx: 4.4, ry: 4.4 }, dy: 2 },
     gazeScale: 0.5,
     motion: 'face-droop',
-    marks: [{ x: 14, y: 27, color: WATER, kind: 'drop' }]
+    marks: [{ x: 14, y: 35, color: WATER, kind: 'drop' }]
   },
   tired: {
-    left: { shape: { kind: 'lidded', rx: 5.2, ry: 4.2 }, dy: 2 },
+    left: { shape: { kind: 'lidded', rx: 5.2, ry: 5.2 }, dy: 2 },
     closed: true,
     motion: 'face-sag'
   },
   annoyed: {
-    left: { shape: { kind: 'lidded', rx: 5.4, ry: 4.8 }, tilt: 14, dy: 1 },
+    left: { shape: { kind: 'lidded', rx: 5.4, ry: 5.4 }, tilt: 14, dy: 1 },
     motion: 'face-twitch'
   }
 }
@@ -134,15 +136,15 @@ function EyeDrawing({ eye, cx, side }: { eye: Eye; cx: number; side: 'left' | 'r
 
   switch (shape.kind) {
     case 'oval':
-      return <ellipse cx={x} cy={y} rx={shape.rx} ry={shape.ry} fill={INK} transform={turn} />
+      return <ellipse cx={x} cy={y} rx={shape.rx} ry={shape.ry} fill={WHITE} transform={turn} />
     case 'ring':
       return (
         <circle
           cx={x}
           cy={y}
           r={shape.r}
-          fill={CREAM}
-          stroke={INK}
+          fill="none"
+          stroke={WHITE}
           strokeWidth={2.4}
           transform={turn}
         />
@@ -152,7 +154,7 @@ function EyeDrawing({ eye, cx, side }: { eye: Eye; cx: number; side: 'left' | 'r
         <path
           d={`M${x - 5.2} ${y + 4} Q${x} ${y - 8.5} ${x + 5.2} ${y + 4}`}
           fill="none"
-          stroke={INK}
+          stroke={WHITE}
           strokeWidth={3.4}
           strokeLinecap="round"
           transform={turn}
@@ -163,7 +165,7 @@ function EyeDrawing({ eye, cx, side }: { eye: Eye; cx: number; side: 'left' | 'r
         <path
           d={`M${x - 5.2} ${y - 2} Q${x} ${y + 8} ${x + 5.2} ${y - 2}`}
           fill="none"
-          stroke={INK}
+          stroke={WHITE}
           strokeWidth={3.4}
           strokeLinecap="round"
           transform={turn}
@@ -174,7 +176,7 @@ function EyeDrawing({ eye, cx, side }: { eye: Eye; cx: number; side: 'left' | 'r
       return (
         <path
           d={`M${x - shape.rx} ${y - shape.ry * 0.4} H${x + shape.rx} A${shape.rx} ${shape.ry} 0 0 1 ${x - shape.rx} ${y - shape.ry * 0.4} Z`}
-          fill={INK}
+          fill={WHITE}
           transform={turn}
         />
       )
@@ -258,15 +260,15 @@ function CavemanDress(): React.JSX.Element {
         <circle cx={32} cy={0.4} r={1.7} />
       </g>
       <path
-        d="M10 9.5Q24 6 38 9.5"
+        d="M10 17Q24 13.5 38 17"
         fill="none"
         stroke={INK}
         strokeWidth={2.8}
         strokeLinecap="round"
       />
       <g className="caveman-talk">
-        <ellipse cx={24} cy={31} rx={5.5} ry={4} fill={INK} />
-        <rect x={21} y={27.4} width={2.6} height={2} rx={0.4} fill={CREAM} />
+        <ellipse cx={24} cy={36.5} rx={5.5} ry={4} fill={INK} />
+        <rect x={21} y={32.9} width={2.6} height={2} rx={0.4} fill={CREAM} />
       </g>
     </g>
   )
@@ -405,7 +407,7 @@ export function MoodFace({
             cy="24"
             r="22"
             fill={`url(#${gradientId})`}
-            stroke={OUTLINE}
+            stroke={WHITE}
             strokeWidth="2"
           />
           {ball && <BallSeams clipId={clipId} />}
