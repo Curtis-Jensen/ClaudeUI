@@ -3,8 +3,8 @@ import type { Mood } from '../../../../shared/mood'
 import { NO_GAZE, type Gaze } from '../../lib/face-gaze'
 
 /**
- * A cartoon face: a flat orange circle with a white rim and two solid round white eyes across
- * the middle of the head. No pupils, no brows, no shine. The mood is told by the shape of the
+ * A cartoon face: a flat orange circle with two solid round white eyes across the middle of the
+ * head. No pupils, no brows, no shine. The mood is told by the shape of the
  * eyes alone (round,
  * tall, squinting, arched, half shut, tilted) and by a small mark beside the head: a tear,
  * a sweat drop, sparkles, thought dots. Each mood also moves a little in its own way, and the
@@ -20,7 +20,7 @@ const OUTLINE = `color-mix(in srgb, ${ORANGE} 60%, black)`
 const HEAD_LIGHT = `color-mix(in srgb, ${ORANGE} 78%, white)`
 const HEAD_DEEP = `color-mix(in srgb, ${ORANGE} 76%, black)`
 const INK = 'var(--thread-ink, #2a1405)'
-// The eyes and the rim of the head.
+// The eyes.
 const WHITE = '#ffffff'
 const CREAM = 'var(--thread-cream, #fff4dc)'
 const SPARK = '#fff3b0'
@@ -164,7 +164,7 @@ function EyeDrawing({ eye, cx, side }: { eye: Eye; cx: number; side: 'left' | 'r
     case 'bowl':
       return (
         <path
-          d={`M${x - 5.2} ${y - 2} Q${x} ${y + 8} ${x + 5.2} ${y - 2}`}
+          d={`M${x - 4.6} ${y - 2.3} A4.6 4.6 0 0 0 ${x + 4.6} ${y - 2.3}`}
           fill="none"
           stroke={WHITE}
           strokeWidth={3.4}
@@ -408,7 +408,7 @@ export function MoodFace({
             cy="24"
             r="22"
             fill={`url(#${gradientId})`}
-            stroke={WHITE}
+            stroke={OUTLINE}
             strokeWidth="2"
           />
           {ball && <BallSeams clipId={clipId} />}
