@@ -2400,7 +2400,10 @@ interface GitAPI {
   gitCheckRepo(cwd: string): Promise<boolean>
   gitGetStatus(cwd: string): Promise<GitStatusData>
   gitGetBranches(cwd: string): Promise<GitBranchData>
-  gitGetPrState(cwd: string): Promise<BranchPrInfo>
+  /** The state of the pull request at `url` (a github.com `/pull/<n>` page). */
+  gitGetPrState(url: string): Promise<BranchPrInfo>
+  /** The last pull request link in a thread's conversation, or null. */
+  sessionGetPrUrl(sessionId: string, cwd: string): Promise<string | null>
   gitCheckout(cwd: string, branch: string): Promise<void>
   gitCreateBranch(cwd: string, name: string): Promise<void>
   gitGetFilePatch(

@@ -296,7 +296,8 @@ function buildTestApi(bridge: TestIpcBridge): ClaudeAPI {
     gitCheckRepo: (cwd) => unwrap('git:check-repo', cwd),
     gitGetStatus: (cwd) => unwrap('git:status', cwd),
     gitGetBranches: (cwd) => unwrap('git:branches', cwd),
-    gitGetPrState: (cwd) => unwrap('git:pr-state', cwd),
+    gitGetPrState: (url) => unwrap('git:pr-state', url),
+    sessionGetPrUrl: (sessionId, cwd) => unwrap('session:pr-url', sessionId, cwd),
     gitCheckout: (cwd, branch) => unwrap('git:checkout', cwd, branch),
     gitCreateBranch: (cwd, name) => unwrap('git:create-branch', cwd, name),
     gitGetFilePatch: (cwd, filePath, staged, ignoreWhitespace) =>

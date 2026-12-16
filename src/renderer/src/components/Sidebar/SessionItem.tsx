@@ -12,7 +12,7 @@ import { deriveSessionDotState } from './StatusDot'
 import { originLinkOf, sessionTitleOf } from '../../lib/session-links'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { linkedWorktreeFor } from '../../../../shared/linked-worktree'
-import { useBranchPr } from '../../lib/branch-pr-state'
+import { useSessionPr } from '../../lib/session-pr-state'
 import { BranchPrIcon } from './BranchPrIcon'
 import { useClockPhase } from '../../lib/clock-phase'
 import { sendChatToPhone, useSendToPhone } from '../../lib/send-to-phone'
@@ -144,7 +144,7 @@ export const SessionItem = memo(function SessionItem({
       !!s.worktreeInfoMap[info.sessionId] ||
       linkedWorktreeFor(s.directories, s.sessions[info.sessionId]?.cwd || info.cwd) !== null
   )
-  const pr = useBranchPr(useSessionStore((s) => s.sessions[info.sessionId]?.cwd || info.cwd))
+  const pr = useSessionPr(info)
   // The link to the session that started this one, when there is one (slices 1b, 5):
   // the hint names it on every row (grouped or not), and the menu moves the row in or
   // out of the group.
