@@ -20,12 +20,15 @@ function formatTime(seconds: number): string {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
 }
 
-const controlClass = 'cursor-pointer text-text-muted transition-colors hover:text-text-primary'
+const controlClass =
+  'flex items-center cursor-pointer rounded-md px-1.5 py-1 text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary'
 
 /**
  * Plays one message aloud in the local voice; pressed again while it plays, it stops.
  * While it plays, pause and skip buttons appear beside it; the bar to drag is SpeechRail, down
  * the side of the message.
+ * The row sticks to the bottom of the chat while its message runs past the screen, so the
+ * buttons stay in reach without scrolling to the end of a long reply.
  */
 export function SpeakButton({
   messageId,
@@ -56,7 +59,7 @@ export function SpeakButton({
   }
 
   return (
-    <div className="flex items-center gap-3">
+    <div className="sticky bottom-2 z-10 flex items-center gap-2 self-start rounded-lg border border-border bg-bg-primary/95 px-1 py-0.5 leading-5 shadow-sm backdrop-blur">
       <button
         type="button"
         data-testid="MessageBubble.speak"
@@ -64,13 +67,13 @@ export function SpeakButton({
         aria-pressed={speaking}
         onClick={onClick}
         title={speaking ? 'Stop reading' : 'Read this message aloud'}
-        className={`flex items-center gap-1 text-[10px] transition-colors cursor-pointer ${
+        className={`flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[13px] transition-colors cursor-pointer hover:bg-bg-hover ${
           speaking ? 'text-accent' : 'text-text-muted hover:text-text-primary'
         }`}
       >
         <svg
-          width="11"
-          height="11"
+          width="16"
+          height="16"
           viewBox="0 0 24 24"
           fill="currentColor"
           stroke="currentColor"
@@ -89,7 +92,7 @@ export function SpeakButton({
       {speaking && progress && (
         <div
           data-testid="MessageBubble.speak.player"
-          className="flex items-center gap-2 text-[10px] text-text-muted"
+          className="flex items-center gap-1 text-[13px] text-text-muted"
         >
           <button
             type="button"
@@ -100,7 +103,7 @@ export function SpeakButton({
             aria-label={paused ? 'Keep reading' : 'Pause'}
             className={controlClass}
           >
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
               {paused ? <path d="M7 4l13 8-13 8z" /> : <path d="M6 4h4v16H6zM14 4h4v16h-4z" />}
             </svg>
           </button>
@@ -126,7 +129,7 @@ export function SpeakButton({
           >
             +{SKIP_SECONDS}s
           </button>
-          <span className="tabular-nums" data-testid="MessageBubble.speak.time">
+          <span className="px-1 tabular-nums" data-testid="MessageBubble.speak.time">
             {formatTime(progress.position)} / {formatTime(progress.duration)}
           </span>
         </div>

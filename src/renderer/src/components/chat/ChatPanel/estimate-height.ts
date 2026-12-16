@@ -180,8 +180,9 @@ const THINKING_BODY_MAX = 320
 const THINKING_INDENT = 14
 /** The Fork row (opacity-0 but laid out): text-[10px] button + the container's gap-2. */
 const FORK_ROW = 10 * INHERITED_LINE + ITEM_GAP
-/** The Listen row (SpeakButton) under a message with text: text-[10px] controls + the container's gap-2. */
-const SPEAK_ROW = 10 * INHERITED_LINE + ITEM_GAP
+/** The Listen row (SpeakButton) under a message with text: leading-5 buttons (py-1) in a
+ *  bordered py-0.5 bar, + the container's gap-2. */
+const SPEAK_ROW = 20 + 8 + 4 + 2 + ITEM_GAP
 /** Assistant text bubble (ContentBlockView): `max-w-[92%] px-4 py-2.5`. */
 const ASSISTANT_MAX_FRACTION = 0.92
 const ASSISTANT_PAD_X = 32

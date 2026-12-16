@@ -55,8 +55,8 @@ describe('wrappedLineCount', () => {
 })
 
 describe('assistant prose', () => {
-  /** The text bubble's py-2.5 (20) and the Listen row under the message (15 + the 8px gap). */
-  const CHROME = 20 + 23
+  /** The text bubble's py-2.5 (20) and the Listen row under the message (34 + the 8px gap). */
+  const CHROME = 20 + 42
 
   it('one line is one 13px/1.6 line in its bubble, plus the Listen row', () => {
     expect(est(assistant(text('Done.')))).toBe(Math.round(13 * 1.6 + CHROME))
