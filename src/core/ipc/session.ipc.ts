@@ -53,7 +53,7 @@ import { loadMcpServers, readDisabledMcpServers } from '../services/claude-mcp'
 import { scanCustomCommands } from '../services/custom-command-scanner'
 import type { UISettings, UISessionConfig } from '../services/ui-config'
 import { gitServiceManager } from '../services/git-service'
-import { prStateOf, sessionPrUrl } from '../services/session-pr'
+import { prStateOf, sessionPrUrls } from '../services/session-pr'
 import { gitWatchRegistry } from '../services/git-watch-registry'
 import { usageFetcher } from '../services/usage-fetcher'
 import { chatgptRateLimits } from '../codex/chatgpt-rate-limits'
@@ -408,7 +408,7 @@ const SESSION_IPC_CHANNELS = [
   'git:status',
   'git:branches',
   'git:pr-state',
-  'session:pr-url',
+  'session:pr-urls',
   'git:checkout',
   'git:create-branch',
   'git:file-patch',
@@ -1575,12 +1575,12 @@ export function registerSessionIpc(authDeps: AuthCommandDeps): SessionManager {
   })
 
   handleIpc({
-    channel: 'session:pr-url',
+    channel: 'session:pr-urls',
     capability: 'fs-read',
     kind: 'query',
     handler: safeHandler(async (sessionId: string, cwd: string) => {
       assertSafePathSegment(sessionId, 'sessionId')
-      return sessionPrUrl(manager, sessionId, cwd)
+      return sessionPrUrls(manager, sessionId, cwd)
     })
   })
 

@@ -5,7 +5,7 @@
  * branch its folder has checked out.
  */
 import { describe, expect, it } from 'vitest'
-import { isPrUrl, lastPrUrl } from '../pr-url'
+import { isPrUrl, lastPrUrl, prUrls } from '../pr-url'
 import type { ChatMessage } from '../types'
 
 const A = 'https://github.com/JobNimbus/jobnimbus-frontend/pull/3797'
@@ -59,6 +59,22 @@ describe('lastPrUrl', () => {
       ])
     ]
     expect(lastPrUrl(messages)).toBe(A)
+  })
+})
+
+describe('prUrls', () => {
+  it('lists every PR once, most recently mentioned first', () => {
+    const messages = [
+      msg('user', [{ type: 'text', text: `start with ${A}` }]),
+      msg('assistant', [{ type: 'text', text: `then ${B}` }]),
+      msg('user', [{ type: 'text', text: `back to ${A.replace('JobNimbus', 'jobnimbus')}` }])
+    ]
+    expect(prUrls(messages)).toEqual([A.replace('JobNimbus', 'jobnimbus'), B])
+  })
+
+  it('is empty when the thread never mentions a pull request', () => {
+    expect(prUrls(undefined)).toEqual([])
+    expect(prUrls([msg('user', [{ type: 'text', text: 'nothing here' }])])).toEqual([])
   })
 })
 

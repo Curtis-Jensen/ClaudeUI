@@ -24,7 +24,7 @@ import { trackMockupWatcher } from '../services/mockup-watch-registry'
 import { syncTimingReports } from '../services/sync-timing-report'
 import { SYNC_REPORT_TIMING_CHANNEL } from '../shared/sync/sync-timing'
 import { gitServiceManager } from '../services/git-service'
-import { prStateOf, sessionPrUrl } from '../services/session-pr'
+import { prStateOf, sessionPrUrls } from '../services/session-pr'
 import { watchSession, unwatchSession } from '../services/session-watcher'
 import { accountState, hostAppVersion } from '../host'
 import {
@@ -1340,12 +1340,12 @@ export function registerRemoteHandlers(
     handler: async (url: string) => prStateOf(url)
   })
   handleRemote({
-    channel: 'session:pr-url',
+    channel: 'session:pr-urls',
     capability: 'fs-read',
     kind: 'query',
     handler: async (sessionId: string, cwd: string) => {
       assertSafePathSegment(sessionId, 'sessionId')
-      return sessionPrUrl(manager, sessionId, cwd)
+      return sessionPrUrls(manager, sessionId, cwd)
     }
   })
   handleRemote({

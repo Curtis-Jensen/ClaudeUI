@@ -1,6 +1,9 @@
-import { useEffect, useState } from 'react'
-import type { BranchPrInfo, SessionInfo } from '../../../shared/types'
-import { lastPrUrl } from '../../../shared/pr-url'
+import { useEffect, useMemo, useState } from 'react'
+import type { BranchPrInfo, BranchPrState, SessionInfo } from '../../../shared/types'
+
+/** A pull request GitHub knows, as a thread's sidebar row shows it. */
+export type SessionPr = BranchPrInfo & { state: Exclude<BranchPrState, 'none'> }
+import { prUrls } from '../../../shared/pr-url'
 import { useSessionStore } from '../stores/session-store'
 
 const TTL_MS = 120_000
@@ -27,26 +30,27 @@ function loadPrState(url: string): Promise<BranchPrInfo> {
   return request
 }
 
-/** A closed thread's PR link, re-read only after the thread has new activity. */
-const urlCache = new Map<string, { url: string | null; activity: number }>()
+/** A closed thread's PR links, re-read only after the thread has new activity. */
+const urlCache = new Map<string, { urls: string[]; activity: number }>()
 
-function loadPrUrl(sessionId: string, cwd: string, activity: number): Promise<string | null> {
+function loadPrUrls(sessionId: string, cwd: string, activity: number): Promise<string[]> {
   const hit = urlCache.get(sessionId)
-  if (hit && hit.activity === activity) return Promise.resolve(hit.url)
-  return (window.api?.sessionGetPrUrl?.(sessionId, cwd) ?? Promise.resolve(null))
-    .catch(() => null)
-    .then((url) => {
-      const found = typeof url === 'string' ? url : null
-      urlCache.set(sessionId, { url: found, activity })
-      return found
+  if (hit && hit.activity === activity) return Promise.resolve(hit.urls)
+  return (window.api?.sessionGetPrUrls?.(sessionId, cwd) ?? Promise.resolve([]))
+    .catch(() => [])
+    .then((reply) => {
+      const urls = Array.isArray(reply) ? reply.filter((u) => typeof u === 'string') : []
+      urlCache.set(sessionId, { urls, activity })
+      return urls
     })
 }
 
 /**
- * The last pull request this thread mentions, and that PR's state. A thread that
- * never mentions one has no PR, whatever branch its folder has checked out.
+ * The pull requests this thread mentions, most recently mentioned first, with each
+ * one's state. Links GitHub has no PR for are left out. A thread that never mentions
+ * one has none, whatever branch its folder has checked out.
  */
-export function useSessionPr(info: SessionInfo): BranchPrInfo {
+export function useSessionPrs(info: SessionInfo): SessionPr[] {
   const { sessionId } = info
   const cwd = useSessionStore((s) => s.sessions[sessionId]?.cwd || info.cwd)
   // An open thread's messages are in memory: scan them when a message or block lands or
@@ -57,31 +61,35 @@ export function useSessionPr(info: SessionInfo): BranchPrInfo {
     const last = sess.messages[sess.messages.length - 1]
     return `${sess.messages.length}:${last.content.length}:${sess.status?.state ?? ''}`
   })
-  const [url, setUrl] = useState<string | null>(null)
+  // Joined so a re-scan that finds the same links changes nothing downstream.
+  const [urlKey, setUrlKey] = useState('')
   useEffect(() => {
     if (liveKey !== null) {
-      setUrl(lastPrUrl(useSessionStore.getState().sessions[sessionId]?.messages))
+      setUrlKey(prUrls(useSessionStore.getState().sessions[sessionId]?.messages).join('\n'))
       return
     }
     if (!cwd) return
     let live = true
-    void loadPrUrl(sessionId, cwd, info.lastActivityAt).then((next) => {
-      if (live) setUrl(next)
+    void loadPrUrls(sessionId, cwd, info.lastActivityAt).then((next) => {
+      if (live) setUrlKey(next.join('\n'))
     })
     return () => {
       live = false
     }
   }, [sessionId, cwd, liveKey, info.lastActivityAt])
 
-  const [pr, setPr] = useState<BranchPrInfo>(NONE)
+  const urls = useMemo(() => (urlKey ? urlKey.split('\n') : []), [urlKey])
+  const [states, setStates] = useState<Record<string, BranchPrInfo>>({})
   useEffect(() => {
-    if (!url) return
-    setPr(stateCache.get(url)?.info ?? NONE)
+    if (urls.length === 0) return
+    setStates(Object.fromEntries(urls.map((u) => [u, stateCache.get(u)?.info ?? NONE])))
     let live = true
     const refresh = (): void => {
-      void loadPrState(url).then((next) => {
-        if (live) setPr(next)
-      })
+      for (const url of urls) {
+        void loadPrState(url).then((next) => {
+          if (live) setStates((prev) => (prev[url] === next ? prev : { ...prev, [url]: next }))
+        })
+      }
     }
     refresh()
     const timer = setInterval(refresh, TTL_MS)
@@ -89,6 +97,10 @@ export function useSessionPr(info: SessionInfo): BranchPrInfo {
       live = false
       clearInterval(timer)
     }
-  }, [url])
-  return url ? pr : NONE
+  }, [urls])
+
+  return useMemo(
+    () => urls.map((u) => states[u] ?? NONE).filter((pr): pr is SessionPr => pr.state !== 'none'),
+    [urls, states]
+  )
 }

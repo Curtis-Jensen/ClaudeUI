@@ -8,18 +8,16 @@ export function isPrUrl(value: unknown): value is string {
   return typeof value === 'string' && new RegExp(`^${PR_URL.source}$`).test(value)
 }
 
-function lastMatch(text: string): string | null {
-  const matches = text.match(PR_URL)
-  return matches ? matches[matches.length - 1] : null
-}
-
 /**
- * The last pull request the conversation mentions: in what was said, in a tool's
- * input, or in a tool's output (`gh pr create` prints the new PR's URL). This is
- * the PR the thread is dealing with, whatever branch its folder has checked out.
+ * Every pull request the conversation mentions, most recently mentioned first, each
+ * once: in what was said, in a tool's input, or in a tool's output (`gh pr create`
+ * prints the new PR's URL). These are the PRs the thread is dealing with, whatever
+ * branch its folder has checked out.
  */
-export function lastPrUrl(messages: readonly ChatMessage[] | undefined): string | null {
-  if (!messages) return null
+export function prUrls(messages: readonly ChatMessage[] | undefined): string[] {
+  if (!messages) return []
+  const found: string[] = []
+  const seen = new Set<string>()
   for (let m = messages.length - 1; m >= 0; m--) {
     const blocks = messages[m].content
     for (let b = blocks.length - 1; b >= 0; b--) {
@@ -32,9 +30,21 @@ export function lastPrUrl(messages: readonly ChatMessage[] | undefined): string 
             : block.type === 'tool_use'
               ? JSON.stringify(block.toolInput ?? '')
               : ''
-      const url = typeof text === 'string' ? lastMatch(text) : null
-      if (url) return url
+      const matches = typeof text === 'string' ? text.match(PR_URL) : null
+      if (!matches) continue
+      for (let i = matches.length - 1; i >= 0; i--) {
+        // GitHub ignores the case of owner and repo, so one PR can be written two ways.
+        const key = matches[i].toLowerCase()
+        if (seen.has(key)) continue
+        seen.add(key)
+        found.push(matches[i])
+      }
     }
   }
-  return null
+  return found
+}
+
+/** The pull request the conversation mentioned last, or null. */
+export function lastPrUrl(messages: readonly ChatMessage[] | undefined): string | null {
+  return prUrls(messages)[0] ?? null
 }

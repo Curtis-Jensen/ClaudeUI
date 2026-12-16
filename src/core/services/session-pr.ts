@@ -1,26 +1,27 @@
 import { execFile } from 'node:child_process'
 import type { BranchPrInfo } from '../../shared/types'
-import { isPrUrl, lastPrUrl } from '../../shared/pr-url'
+import { isPrUrl, prUrls } from '../../shared/pr-url'
 import type { SessionManager } from './session-manager'
 import { syncCore } from './sync-host'
 
 const NONE: BranchPrInfo = { state: 'none', url: null }
 
 /**
- * The last pull request a thread mentions, read from its transcript: the live copy
- * when the main process holds it, the saved history otherwise. Any failure is no PR.
+ * The pull requests a thread mentions, most recent first, read from its transcript:
+ * the live copy when the main process holds it, the saved history otherwise. Any
+ * failure is no PRs.
  */
-export async function sessionPrUrl(
+export async function sessionPrUrls(
   manager: SessionManager,
   sessionId: string,
   cwd: string
-): Promise<string | null> {
+): Promise<string[]> {
   try {
     const live = syncCore.getCanonicalState().sessions[sessionId]
     const messages = live?.seeded ? live.messages : await manager.getMessages(sessionId, cwd)
-    return lastPrUrl(messages)
+    return prUrls(messages)
   } catch {
-    return null
+    return []
   }
 }
 

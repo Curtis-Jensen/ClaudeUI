@@ -28,18 +28,24 @@ export function BranchPrIcon({
   state,
   url,
   title,
+  link = true,
+  tooltip = true,
   className = '',
   style
 }: {
   state: Exclude<BranchPrState, 'none'>
   url: string | null
   title?: string
+  /** False inside something that is already the link (the PR list's rows). */
+  link?: boolean
+  /** False where a fuller list shows on hover instead. */
+  tooltip?: boolean
   className?: string
   style?: React.CSSProperties
 }): React.JSX.Element {
-  const Tag = url ? 'a' : 'span'
+  const Tag = url && link ? 'a' : 'span'
   const ref = prRef(url)
-  const tooltip = [
+  const hint = [
     ref ? `${LABEL[state]}: ${ref.repo} #${ref.number}` : LABEL[state],
     title,
     url ? 'Click to open on GitHub' : undefined
@@ -50,13 +56,13 @@ export function BranchPrIcon({
     <Tag
       data-testid="SessionItem.prState"
       data-state={state}
-      title={tooltip}
-      className={`shrink-0 flex items-center gap-0.5 text-[10px] tabular-nums ${url ? 'cursor-pointer hover:brightness-125' : ''} ${className}`}
+      title={tooltip ? hint : undefined}
+      className={`shrink-0 flex items-center gap-0.5 text-[10px] tabular-nums ${Tag === 'a' ? 'cursor-pointer hover:brightness-125' : ''} ${className}`}
       style={{ color: COLOR[state], ...style }}
-      {...(url ? { href: url, target: '_blank', rel: 'noreferrer' } : {})}
+      {...(Tag === 'a' ? { href: url ?? undefined, target: '_blank', rel: 'noreferrer' } : {})}
       // The row selects the session on a click and starts a drag on a press: neither is meant for the link.
-      onClick={(e) => e.stopPropagation()}
-      onDoubleClick={(e) => e.stopPropagation()}
+      onClick={link ? (e) => e.stopPropagation() : undefined}
+      onDoubleClick={link ? (e) => e.stopPropagation() : undefined}
       draggable={false}
     >
       <svg

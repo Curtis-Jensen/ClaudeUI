@@ -12,8 +12,8 @@ import { deriveSessionDotState } from './StatusDot'
 import { originLinkOf, sessionTitleOf } from '../../lib/session-links'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { linkedWorktreeFor } from '../../../../shared/linked-worktree'
-import { useSessionPr } from '../../lib/session-pr-state'
-import { BranchPrIcon } from './BranchPrIcon'
+import { useSessionPrs } from '../../lib/session-pr-state'
+import { SessionPrBadge, SessionPrList, usePrListMenu } from './SessionPrs'
 import { useClockPhase } from '../../lib/clock-phase'
 import { sendChatToPhone, useSendToPhone } from '../../lib/send-to-phone'
 
@@ -144,7 +144,8 @@ export const SessionItem = memo(function SessionItem({
       !!s.worktreeInfoMap[info.sessionId] ||
       linkedWorktreeFor(s.directories, s.sessions[info.sessionId]?.cwd || info.cwd) !== null
   )
-  const pr = useSessionPr(info)
+  const prs = useSessionPrs(info)
+  const prMenu = usePrListMenu()
   // The link to the session that started this one, when there is one (slices 1b, 5):
   // the hint names it on every row (grouped or not), and the menu moves the row in or
   // out of the group.
@@ -367,11 +368,10 @@ export const SessionItem = memo(function SessionItem({
             )}
           </span>
         )}
-        {pr.state !== 'none' && (
-          <BranchPrIcon
-            state={pr.state}
-            url={pr.url}
-            title={pr.title}
+        {prs.length > 0 && (
+          <SessionPrBadge
+            prs={prs}
+            menu={prMenu}
             // On hover it steps left of the action icons and sits above their blur, so it
             // stays readable and clickable. A group toggle after it already makes that room.
             className={`relative z-10 ${memberCount > 0 && onToggleMembers ? '' : 'group-hover:mr-[var(--pr-strip)]'}`}
@@ -551,6 +551,9 @@ export const SessionItem = memo(function SessionItem({
           </div>
         )}
       </div>
+      {/* Beside the row, not in it: the row's hover filter and active scale would make
+          it the fixed list's containing block. */}
+      {prs.length > 1 && <SessionPrList prs={prs} menu={prMenu} />}
       {menu.isOpen && (
         <div
           ref={menu.ref}

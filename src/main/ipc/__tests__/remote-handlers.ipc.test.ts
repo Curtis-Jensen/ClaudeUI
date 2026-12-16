@@ -2785,7 +2785,7 @@ describe('remote surface parity (phase 1 port)', () => {
         // (sidebar), and the usage pace, video edit and dev server cards, declared
         // once in `config-commands.ts` and spread by both transports.
         'git:pr-state',
-        'session:pr-url',
+        'session:pr-urls',
         'usage-pace:get',
         'usage-pace:check',
         'video-edit:status',
