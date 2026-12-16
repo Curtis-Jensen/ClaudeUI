@@ -33,6 +33,30 @@ describe('findAnchors', () => {
     const found = findAnchors(root, spoken).map((a) => spoken.slice(a.start, a.end))
     expect(found).toEqual(['Outer', 'Inner'])
   })
+
+  it('finds blocks whose words are not said as shown: emoji, a skipped label, respellings, links', () => {
+    const root = message(
+      '<p>🦴 CLUD SAY: me fix bar.</p><h2>🔧 What changed</h2>' +
+        '<p>Money in YNAB 🎉 is safe, see <a>https://example.com/page</a> now.</p>' +
+        '<p>Last line.</p>'
+    )
+    const spoken = 'me fix bar. What changed Money in Why nab is safe, see a link now. Last line.'
+    const found = findAnchors(root, spoken).map((a) => spoken.slice(a.start, a.end))
+    expect(found).toEqual([
+      'me fix bar.',
+      'What changed',
+      'Money in Why nab is safe, see a link now.',
+      'Last line.'
+    ])
+  })
+
+  it('ties each spoken letter to the same word on screen, past a respelled word', () => {
+    const root = message('<p>Ask YNAB today.</p>')
+    const spoken = 'Ask Why nab today.'
+    const [anchor] = findAnchors(root, spoken)
+    const today = anchor.points!.find((p) => p.char === spoken.indexOf('today'))!
+    expect(today.node.data.slice(today.offset)).toBe('today.')
+  })
 })
 
 describe('stops', () => {

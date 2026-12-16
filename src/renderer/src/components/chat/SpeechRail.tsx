@@ -17,6 +17,7 @@ import {
   type SpeechAnchor
 } from '../../lib/speak/speech-anchors'
 import { useSpeechProgress } from '../../lib/speak/use-speech-progress'
+import { effectiveZoom } from '../../lib/effective-zoom'
 
 /** How far a message's wrapper reaches into the left margin to make room for the bar (ChatPanel). */
 export const SPEECH_RAIL_GUTTER_PX = 20
@@ -90,9 +91,13 @@ export function SpeechRail({ messageId }: { messageId: string }): React.JSX.Elem
   const timeline = getSpeechTimeline()
   // Where the words sit down the message; without it the bar falls back to plain elapsed time.
   const anchors = container && timeline ? anchorsIn(container, timeline.text) : []
-  const containerTop = container?.getBoundingClientRect().top ?? 0
+  const containerRect = container?.getBoundingClientRect()
+  const containerTop = containerRect?.top ?? 0
   const stops = timeline ? measureStops(anchors, containerTop) : []
-  const height = container?.getBoundingClientRect().height ?? 0
+  const height = containerRect?.height ?? 0
+  // Everything is measured in page px; the bar's own top and height are CSS px, which the app's
+  // zoom (`uiFontScale`) stretches.
+  const zoom = container && containerRect ? effectiveZoom(container, containerRect) : 1
   const useStops = timeline !== null && stops.length >= 2 && height > 0
   // The bar runs from the middle of the first spoken line to the middle of the last, which is
   // exactly where the thumb can go: not over a "Thought for" bar or tool cards above and below
@@ -169,7 +174,7 @@ export function SpeechRail({ messageId }: { messageId: string }): React.JSX.Elem
         refresh()
       }}
       onPointerCancel={() => setScrub(null)}
-      style={bounded ? { top: spanTop, height: spanHeight } : undefined}
+      style={bounded ? { top: spanTop / zoom, height: spanHeight / zoom } : undefined}
       className={`absolute -left-4 w-3 cursor-pointer touch-none outline-none animate-fade-in focus-visible:ring-1 focus-visible:ring-accent ${
         bounded ? '' : 'inset-y-0'
       }`}

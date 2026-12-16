@@ -21,6 +21,7 @@
 import { useSessionStore } from '../stores/session-store'
 import { getReplicaState } from '../stores/replica'
 import { useVoiceNoticeStore } from '../lib/voice/voice-notice'
+import { getSpeechProgress, getSpeechTimeline } from '../lib/speak/kokoro-speaker'
 import { getSyncResyncCount } from '../../../core/shared/sync/client-registry'
 import { countMessageRoles, endsWithUserMessage } from './projection-audit'
 
@@ -76,6 +77,8 @@ export interface VerifierHandle {
   canonical: typeof getReplicaState
   /** The voice notice pill's store — lets a drive show a notice without a microphone. */
   voiceNoticeStore: typeof useVoiceNoticeStore
+  /** Where the read-aloud voice is, so a drive can check the speech bar against the words. */
+  speech: { progress: typeof getSpeechProgress; timeline: typeof getSpeechTimeline }
   snapshot: () => VerifierSnapshot
 }
 
@@ -119,6 +122,7 @@ export function installVerifierHooks(target: Window = window): boolean {
     sessionStore: useSessionStore,
     canonical: getReplicaState,
     voiceNoticeStore: useVoiceNoticeStore,
+    speech: { progress: getSpeechProgress, timeline: getSpeechTimeline },
     snapshot: buildVerifierSnapshot
   }
   return true
