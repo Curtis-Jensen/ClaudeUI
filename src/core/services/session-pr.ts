@@ -34,17 +34,25 @@ export function prStateOf(url: string): Promise<BranchPrInfo> {
   return new Promise((resolve) => {
     execFile(
       'gh',
-      ['pr', 'view', url, '--json', 'state,isDraft,url'],
+      ['pr', 'view', url, '--json', 'state,isDraft,url,title'],
       { timeout: 10_000, env: { ...process.env, GH_PROMPT_DISABLED: '1' } },
       (err, stdout) => {
         if (err) return resolve(NONE)
         try {
-          const pr = JSON.parse(stdout) as { state?: string; isDraft?: boolean; url?: string }
-          const prUrl = typeof pr.url === 'string' ? pr.url : url
-          if (pr.state === 'MERGED') return resolve({ state: 'merged', url: prUrl })
-          if (pr.state === 'CLOSED') return resolve({ state: 'closed', url: prUrl })
+          const pr = JSON.parse(stdout) as {
+            state?: string
+            isDraft?: boolean
+            url?: string
+            title?: string
+          }
+          const found = {
+            url: typeof pr.url === 'string' ? pr.url : url,
+            ...(typeof pr.title === 'string' ? { title: pr.title } : {})
+          }
+          if (pr.state === 'MERGED') return resolve({ state: 'merged', ...found })
+          if (pr.state === 'CLOSED') return resolve({ state: 'closed', ...found })
           if (pr.state === 'OPEN')
-            return resolve({ state: pr.isDraft ? 'draft' : 'open', url: prUrl })
+            return resolve({ state: pr.isDraft ? 'draft' : 'open', ...found })
         } catch {
           // fall through to none
         }

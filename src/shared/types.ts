@@ -5206,6 +5206,8 @@ export type BranchPrState = 'none' | 'draft' | 'open' | 'merged' | 'closed'
 export interface BranchPrInfo {
   state: BranchPrState
   url: string | null
+  /** The pull request's title, when GitHub gave one. */
+  title?: string
 }
 
 export interface GitBranchData {

@@ -14,22 +14,45 @@ const COLOR: Record<Exclude<BranchPrState, 'none'>, string> = {
   closed: '#f85149'
 }
 
-/** A pull-request status mark for a session row: open, draft or merged. The row draws nothing for `none`. */
+/** `owner/repo` and the number from a github.com pull request URL. */
+function prRef(url: string | null): { repo: string; number: string } | null {
+  const m = url?.match(/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/)
+  return m ? { repo: m[1], number: m[2] } : null
+}
+
+/**
+ * A pull-request status mark for a session row: its state icon and number, so each
+ * thread shows which PR it is about. The row draws nothing for `none`.
+ */
 export function BranchPrIcon({
   state,
-  url
+  url,
+  title,
+  className = '',
+  style
 }: {
   state: Exclude<BranchPrState, 'none'>
   url: string | null
+  title?: string
+  className?: string
+  style?: React.CSSProperties
 }): React.JSX.Element {
   const Tag = url ? 'a' : 'span'
+  const ref = prRef(url)
+  const tooltip = [
+    ref ? `${LABEL[state]}: ${ref.repo} #${ref.number}` : LABEL[state],
+    title,
+    url ? 'Click to open on GitHub' : undefined
+  ]
+    .filter(Boolean)
+    .join('\n')
   return (
     <Tag
       data-testid="SessionItem.prState"
       data-state={state}
-      title={url ? `${LABEL[state]} — click to open on GitHub` : LABEL[state]}
-      className={`shrink-0 flex items-center ${url ? 'cursor-pointer hover:brightness-125' : ''}`}
-      style={{ color: COLOR[state] }}
+      title={tooltip}
+      className={`shrink-0 flex items-center gap-0.5 text-[10px] tabular-nums ${url ? 'cursor-pointer hover:brightness-125' : ''} ${className}`}
+      style={{ color: COLOR[state], ...style }}
       {...(url ? { href: url, target: '_blank', rel: 'noreferrer' } : {})}
       // The row selects the session on a click and starts a drag on a press: neither is meant for the link.
       onClick={(e) => e.stopPropagation()}
@@ -75,6 +98,7 @@ export function BranchPrIcon({
           </>
         )}
       </svg>
+      {ref && <span data-testid="SessionItem.prNumber">#{ref.number}</span>}
     </Tag>
   )
 }

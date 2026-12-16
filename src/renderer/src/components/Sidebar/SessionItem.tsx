@@ -367,7 +367,17 @@ export const SessionItem = memo(function SessionItem({
             )}
           </span>
         )}
-        {pr.state !== 'none' && <BranchPrIcon state={pr.state} url={pr.url} />}
+        {pr.state !== 'none' && (
+          <BranchPrIcon
+            state={pr.state}
+            url={pr.url}
+            title={pr.title}
+            // On hover it steps left of the action icons and sits above their blur, so it
+            // stays readable and clickable. A group toggle after it already makes that room.
+            className={`relative z-10 ${memberCount > 0 && onToggleMembers ? '' : 'group-hover:mr-[var(--pr-strip)]'}`}
+            style={{ '--pr-strip': `${isRenaming ? 0 : stripWidthPx}px` } as React.CSSProperties}
+          />
+        )}
         {(dotState === 'running' || dotState === 'subagents') && (
           <svg
             data-testid="SessionItem.gear"
