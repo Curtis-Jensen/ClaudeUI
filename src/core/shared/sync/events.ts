@@ -356,6 +356,8 @@ export interface SyncEventMap {
   'config:sessions-changed': (config: UISessionConfig) => void
   'git:status-update': (data: { cwd: string; status: GitStatusData }) => void
   'mockup:file-changed': (directory: string) => void
+  /** File a session an agent started in the named sidebar folder (session_start `folder`). */
+  'session:file-in-folder': (routingId: string, data: { folder: string; cwd: string }) => void
   'usage:data': (data: AccountUsage) => void
   'usage:block-data': (data: BlockUsageData) => void
   /**

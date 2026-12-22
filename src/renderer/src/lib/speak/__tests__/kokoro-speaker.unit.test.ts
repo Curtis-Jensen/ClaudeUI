@@ -60,4 +60,18 @@ describe('speechPieces', () => {
     expect(pieces).toHaveLength(1)
     expect(pieces[0].voice.pitch).toBe(1)
   })
+
+  it("says only CLUD's line when asked for just that", () => {
+    const pieces = speechPieces(
+      '🦴 CLUD SAY: Clud fix bug.\n\nThe test passes now.',
+      undefined,
+      true
+    )
+    expect(pieces.map((piece) => piece.text)).toEqual(['Clud fix bug.'])
+  })
+
+  it('says the whole reply when asked for just CLUD but there is no CLUD line', () => {
+    const pieces = speechPieces('All done. The test passes now.', undefined, true)
+    expect(pieces.map((piece) => piece.text)).toEqual(['All done. The test passes now.'])
+  })
 })

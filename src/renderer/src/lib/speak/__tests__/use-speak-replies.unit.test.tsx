@@ -4,8 +4,9 @@ import type { ChatMessage } from '../../../../../shared/types'
 
 const speaker = vi.hoisted(() => ({
   isSpeakingEnabled: vi.fn(() => true),
-  getSpeakScope: vi.fn((): 'final' | 'all' => 'all'),
-  enqueueSpeech: vi.fn((_text: string, _options?: { key?: string }) => Promise.resolve(true)),
+  enqueueSpeech: vi.fn((_text: string, _options?: { key?: string; cludOnly?: boolean }) =>
+    Promise.resolve(true)
+  ),
   stopSpeaking: vi.fn(),
   prepareSpeech: vi.fn((text: string) => text)
 }))
@@ -41,32 +42,10 @@ function mount(initial: Props) {
 
 const spoken = (): string[] => speaker.enqueueSpeech.mock.calls.map((call) => call[0])
 
-describe('useSpeakReplies — every finished reply is read, in order', () => {
+describe('useSpeakReplies — summary only', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     speaker.isSpeakingEnabled.mockReturnValue(true)
-    speaker.getSpeakScope.mockReturnValue('all')
-  })
-
-  it('reads the notes between tool calls and the closing summary, in order', () => {
-    const history = [reply('old', 'An earlier answer.')]
-    const view = mount({ sessionId: 's1', messages: history, isRunning: false })
-
-    view.rerender({ sessionId: 's1', messages: [...history, prompt('u1')], isRunning: true })
-    // The newest message is still being written, so it waits.
-    const first = [...history, prompt('u1'), reply('a1', 'Let me look at the file.')]
-    view.rerender({ sessionId: 's1', messages: first, isRunning: true })
-    expect(spoken()).toEqual([])
-
-    // A later message exists, so the first note is final and is read.
-    const second = [...first, toolOnly('t1'), reply('a2', 'Found it, fixing now.')]
-    view.rerender({ sessionId: 's1', messages: second, isRunning: true })
-    expect(spoken()).toEqual(['Let me look at the file.'])
-
-    // The turn ends: the last message is final too.
-    view.rerender({ sessionId: 's1', messages: second, isRunning: false })
-    expect(spoken()).toEqual(['Let me look at the file.', 'Found it, fixing now.'])
-    expect(speaker.enqueueSpeech).toHaveBeenLastCalledWith('Found it, fixing now.', { key: 'a2' })
   })
 
   it('never reads the same reply twice', () => {
@@ -106,14 +85,6 @@ describe('useSpeakReplies — every finished reply is read, in order', () => {
 
     expect(speaker.stopSpeaking).toHaveBeenCalledTimes(1)
   })
-})
-
-describe('useSpeakReplies — summary only', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    speaker.isSpeakingEnabled.mockReturnValue(true)
-    speaker.getSpeakScope.mockReturnValue('final')
-  })
 
   it('skips the check-ins while working and reads only the summary at the end', () => {
     const history = [reply('old', 'An earlier answer.')]
@@ -137,7 +108,11 @@ describe('useSpeakReplies — summary only', () => {
 
     view.rerender({ sessionId: 's1', messages: done, isRunning: false })
     expect(spoken()).toEqual(['All done: the fix is in.'])
-    expect(speaker.enqueueSpeech).toHaveBeenCalledWith('All done: the fix is in.', { key: 'a3' })
+    // Only CLUD's line of it, when it has one; the play button on the message reads it all.
+    expect(speaker.enqueueSpeech).toHaveBeenCalledWith('All done: the fix is in.', {
+      key: 'a3',
+      cludOnly: true
+    })
   })
 
   it('reads a plain conversational reply, which is its own summary', () => {
@@ -176,7 +151,6 @@ describe('useSpeakReplies — summary only', () => {
   })
 
   it('does not read, or call silent, a transcript that loads after the chat opens', () => {
-    speaker.getSpeakScope.mockReturnValue('final')
     const view = mount({ sessionId: 's1', messages: [], isRunning: false })
     view.rerender({ sessionId: 's2', messages: [], isRunning: false })
     const old = { ...reply('old', 'Written last week.'), timestamp: Date.now() - 60_000 }
@@ -203,7 +177,6 @@ describe('useSpeakReplies — first turn of a brand-new chat', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     speaker.isSpeakingEnabled.mockReturnValue(true)
-    speaker.getSpeakScope.mockReturnValue('final')
   })
 
   it('reads the summary even when the session id arrives after the turn started', () => {
@@ -227,7 +200,6 @@ describe('useSpeakReplies — a reply that never sounds is reported', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     speaker.isSpeakingEnabled.mockReturnValue(true)
-    speaker.getSpeakScope.mockReturnValue('final')
   })
 
   it('starts watching a reply that arrives after the chat was open, even if no turn was seen running', () => {

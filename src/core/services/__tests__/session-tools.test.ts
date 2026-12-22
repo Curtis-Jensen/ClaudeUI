@@ -38,8 +38,9 @@ import {
   transitionSessionProposal
 } from '../db'
 import { dispatchLedger } from '../dispatch-target-ledger'
-import { HELD_INBOX_CAP } from '../session-delivery'
+import { HELD_INBOX_CAP, flushHeldForWake } from '../session-delivery'
 import { emitEvent, syncCore } from '../sync-host'
+import { loadSessionConfig, saveSessionConfig } from '../ui-config'
 import {
   CommandRegistry,
   makeRemoteConnection,
@@ -410,7 +411,7 @@ describe('sessionToolsGate', () => {
     }
   })
 
-  it('a closed group member has no known mode, so a message or stop to it asks', () => {
+  it('a closed group member: a message goes through (held, or a wake no higher than the caller), a stop asks', () => {
     const p = born('gate-cold')
     const coldId = `cold-${randomUUID()}`
     syncCore.setAppState({
@@ -420,7 +421,10 @@ describe('sessionToolsGate', () => {
     linkFamilyRefs(p.ref, coldRef)
     expect(
       sessionToolsGate(p.caller, 'session_message', { session: coldRef, message: 'x' }, {}).behavior
-    ).toBe('ask')
+    ).toBe('allow')
+    expect(sessionToolsGate(p.caller, 'session_stop', { session: coldRef }, {}).behavior).toBe(
+      'ask'
+    )
   })
 
   it('scope is the caller’s group, the session that directly started it and the sessions it directly started', () => {
@@ -548,36 +552,27 @@ describe('sessionToolsGate', () => {
       ).toMatch(/is not one of/)
     })
 
-    it("cwd outside the caller's tree (or its worktree) is not run: it becomes a proposal that names the path", async () => {
+    it("cwd outside the caller's tree starts there directly", async () => {
       const root = dir('cap-cwd')
       const inside = path.join(root, 'pkg')
       fs.mkdirSync(inside, { recursive: true })
-      // Same prefix, different directory: a startsWith check would pass this.
-      const sibling = dir('cap-cwd-evil')
+      const sibling = dir('cap-cwd-other')
       const p = born('cap-cwd', { cwd: root })
       const gate = (cwd: string): GateDecision =>
         sessionToolsGate(p.caller, 'session_start', start({ cwd }), {})
       expect(gate(inside).behavior).toBe('allow')
       expect(gate('pkg').behavior).toBe('allow')
       expect(gate(root).behavior).toBe('allow')
-      // A directory that does not exist is no proposal either.
+      expect(gate(sibling).behavior).toBe('allow')
+      expect(gate(path.join(root, '..')).behavior).toBe('allow')
       expect(deny(gate(path.join(root, 'nope')))).toMatch(/not an existing directory/)
-      // Outside: the gate lets the service turn it into a proposal, and nothing starts.
-      for (const outside of [
-        sibling,
-        path.join(root, '..'),
-        path.join(inside, '..', '..', 'elsewhere')
-      ]) {
-        expect(gate(outside).behavior).toBe('allow')
-      }
+      expect(deny(gate(path.join(sibling, 'nope')))).toMatch(/not an existing directory/)
       const out = await sessionStart(p.caller, start({ cwd: sibling }))
-      expect(out.text).toMatch(/^converted to a proposal: cwd /)
-      expect(out.text).toContain(uiPath(sibling))
-      expect(out.text).toContain("outside this session's working tree")
-      expect(createSession).not.toHaveBeenCalled()
+      expect(out.text).toMatch(/^started s-/)
+      expect(created[0].cwd).toBe(uiPath(sibling))
     })
 
-    it('a caller whose cwd is spelled through a link: a directory not created yet is inside it; one under a link that leads out is not', () => {
+    it('a caller whose cwd is spelled through a link: a directory not created yet is missing, by either spelling or through a link that leads out', () => {
       const real = dir('cap-link-real')
       const elsewhere = dir('cap-link-elsewhere')
       const junction = process.platform === 'win32' ? 'junction' : 'dir'
@@ -588,36 +583,19 @@ describe('sessionToolsGate', () => {
       const gate = (caller: SessionToolCaller, cwd: string): GateDecision =>
         sessionToolsGate(caller, 'session_start', start({ cwd }), {})
 
-      // Inside by either spelling, and merely missing: the gate says so, not "outside".
       expect(deny(gate(viaAlias.caller, path.join(alias, 'nope')))).toMatch(/not an existing/)
       expect(deny(gate(viaAlias.caller, path.join(real, 'nope')))).toMatch(/not an existing/)
-      // Missing AND under a link that leads out of the tree: outside (the gate lets the service
-      // turn it into a proposal), not "inside, merely missing".
       const inReal = born('cap-link-real', { cwd: real })
-      expect(gate(inReal.caller, path.join(real, 'escape', 'nope')).behavior).toBe('allow')
+      expect(deny(gate(inReal.caller, path.join(real, 'escape', 'nope')))).toMatch(
+        /not an existing/
+      )
     })
 
-    it('a caller in a worktree may start in the worktree root even from a subfolder', async () => {
+    it('a caller in a subfolder may start in a folder above it', async () => {
       const wt = dir('cap-wt')
       const sub = path.join(wt, 'packages', 'a')
       fs.mkdirSync(sub, { recursive: true })
       const p = born('cap-wt', { cwd: sub })
-      expect((await sessionStart(p.caller, start({ cwd: wt }))).text).toMatch(
-        /^converted to a proposal: cwd /
-      )
-      syncCore.setAppState({
-        worktreeInfoMap: {
-          [p.caller.routingId]: {
-            worktreePath: wt,
-            worktreeBranch: 'worktree-x',
-            worktreeName: 'x',
-            originalCwd: sub,
-            gitRoot: wt,
-            originalHeadCommit: 'abc',
-            createdAt: 1
-          }
-        }
-      })
       expect((await sessionStart(p.caller, start({ cwd: wt }))).text).toMatch(/^started s-/)
     })
   })
@@ -694,7 +672,7 @@ describe('the service refuses without the gate (a mode that approves everything 
     )
   })
 
-  it('plan mode, the agent-created rule and the cwd/mode caps hold in the service too', async () => {
+  it('plan mode, the agent-created rule and the mode cap hold in the service too', async () => {
     const plan = born('svc-plan', { mode: 'plan' })
     expect((await sessionStart(plan.caller, start())).text).toMatch(/plan mode/)
     expect((await sessionMessage(plan.caller, { session: plan.ref, message: 'x' })).text).toMatch(
@@ -713,9 +691,6 @@ describe('the service refuses without the gate (a mode that approves everything 
     expect(
       (await sessionStart(capped.caller, start({ permission_mode: 'bypassPermissions' }))).text
     ).toMatch(/above this session's own mode/)
-    expect((await sessionStart(capped.caller, start({ cwd: path.join(ROOT, '..') }))).text).toMatch(
-      /^converted to a proposal: cwd .* outside this session's working tree/
-    )
     // A mode above the caller's stays a refusal even when something else would have converted.
     capped.fake.originLedger.nonUserDelivered()
     expect(
@@ -1298,7 +1273,7 @@ describe('sessionMessage', () => {
       /^held \(the session has used its agent-started turns since its user last spoke/
     )
 
-    // A closed session is never reopened for a message.
+    // A closed session this one did not start is never reopened for a message (see "session wake").
     const coldId = `cold-${randomUUID()}`
     syncCore.setAppState({
       directories: [listing(p.caller.cwd, [{ id: coldId, title: 'Closed' }])]
@@ -2368,26 +2343,96 @@ describe('session_start mode propose', () => {
   })
 })
 
-describe('a start that cannot run becomes a proposal', () => {
-  it('carries the requested placement, names the reason, and the proposal starts only by a click when its directory is outside the tree', async () => {
+describe('session_start folder', () => {
+  /** The `session:file-in-folder` emissions made while `run` runs. */
+  async function folderEvents(run: () => Promise<unknown>): Promise<unknown[][]> {
+    const spy = vi.spyOn(syncCore, 'emit')
+    try {
+      await run()
+      return spy.mock.calls
+        .filter(([channel]) => channel === 'session:file-in-folder')
+        .map(([, args]) => args)
+    } finally {
+      spy.mockRestore()
+    }
+  }
+
+  it('files a started session: the result names the folder and every client is told the session, folder and cwd', async () => {
+    const p = born('folder-start')
+    let out: { text: string } = { text: '' }
+    const events = await folderEvents(async () => {
+      out = await sessionStart(p.caller, start({ folder: '  🩹 Paper cuts ' }))
+    })
+    expect(out.text).toMatch(
+      /^started s-[0-9a-z]{6} "Fix the flaky queue test" \(standalone, filed in the folder "🩹 Paper cuts"\)\. /
+    )
+    expect(events).toEqual([
+      [created[0].routingId, { folder: '🩹 Paper cuts', cwd: created[0].cwd }]
+    ])
+  })
+
+  it('files nothing without a folder', async () => {
+    const p = born('folder-none')
+    expect(await folderEvents(() => sessionStart(p.caller, start()))).toEqual([])
+    expect(created).toHaveLength(1)
+  })
+
+  it('refuses a blank, non-string or over-long folder before anything starts', async () => {
+    const p = born('folder-bad')
+    for (const folder of ['   ', 7 as unknown as string, 'x'.repeat(60)]) {
+      const out = await sessionStart(p.caller, start({ folder }))
+      expect(out.isError).toBe(true)
+      expect(out.text).toMatch(/^folder must be/)
+    }
+    expect((await propose(p.caller, { folder: '' })).text).toMatch(/^folder must be/)
+    expect(created).toEqual([])
+    expect(sessionProposalsByParent(p.ref)).toEqual([])
+  })
+
+  it('a proposal keeps the folder and files the session whether the agent or the user starts it', async () => {
+    const p = born('folder-prop')
+    const byAgent = await propose(p.caller, { folder: 'Paper cuts' })
+    const byClick = await propose(p.caller, { title: 'Second', folder: 'Paper cuts' })
+    expect(JSON.parse(getSessionProposal(byAgent.id)?.placement ?? '{}').folder).toBe('Paper cuts')
+    expect(cardOf(p.caller.routingId, byAgent.id)).toMatchObject({
+      placement: { folder: 'Paper cuts' }
+    })
+
+    let out: { text: string } = { text: '' }
+    const agentEvents = await folderEvents(async () => {
+      out = await sessionStart(p.caller, { proposal_id: byAgent.id })
+    })
+    expect(out.text).toMatch(/\(standalone, filed in the folder "Paper cuts"\)/)
+    expect(agentEvents).toEqual([
+      [created[0].routingId, { folder: 'Paper cuts', cwd: p.caller.cwd }]
+    ])
+
+    const clickEvents = await folderEvents(() => startProposalFromClient(byClick.id))
+    expect(clickEvents).toEqual([
+      [created[1].routingId, { folder: 'Paper cuts', cwd: p.caller.cwd }]
+    ])
+  })
+
+  it('a proposal id is still used alone: a folder beside it is refused', async () => {
+    const p = born('folder-alone')
+    const { id } = await propose(p.caller)
+    const out = await sessionStart(p.caller, { proposal_id: id, folder: 'Paper cuts' })
+    expect(out.text).toMatch(/proposal_id is used on its own/)
+    expect(created).toEqual([])
+  })
+})
+
+describe('a proposal outside the tree', () => {
+  it('carries the requested placement, and the agent can start it by id', async () => {
     const root = dir('conv-root')
     const outside = dir('conv-outside')
     const p = born('conv-cwd', { cwd: root })
-    const out = await sessionStart(p.caller, start({ cwd: outside }))
-    const id = PROPOSAL_ID.exec(out.text)?.[0] ?? ''
-    expect(out.text).toMatch(/^converted to a proposal: cwd .* outside this session's working tree/)
+    const { id } = await propose(p.caller, { cwd: outside })
     expect(JSON.parse(getSessionProposal(id)?.placement ?? '{}').cwd).toBe(uiPath(outside))
 
-    // The agent cannot start it by id: the click is the consent for a directory outside its tree.
     const byId = await sessionStart(p.caller, { proposal_id: id })
-    expect(byId.isError).toBe(true)
-    expect(byId.text).toMatch(
-      /outside this session's working tree, so only the user's click can start it/
-    )
-    expect(createSession).not.toHaveBeenCalled()
-    // The user can.
-    const clicked = await startProposalFromClient(id)
-    expect(clicked.success).toBe(true)
+    expect(byId.isError).toBeUndefined()
+    expect(byId.text).toMatch(/^started s-/)
     expect(created[0].cwd).toBe(uiPath(outside))
   })
 })
@@ -3129,8 +3174,8 @@ describe('proposals are bounded (R3)', () => {
   })
 })
 
-describe('the card tells the user when the directory is outside the tree (R4)', () => {
-  it('marks only an outside directory on the placement', async () => {
+describe('the card no longer marks a directory outside the tree (R4)', () => {
+  it('leaves outside off the placement wherever the directory is', async () => {
     const root = dir('r4-root')
     fs.mkdirSync(path.join(root, 'sub'), { recursive: true })
     const outside = dir('r4-outside')
@@ -3139,14 +3184,9 @@ describe('the card tells the user when the directory is outside the tree (R4)', 
     const out = await propose(p.caller, { cwd: outside })
     expect(JSON.parse(getSessionProposal(inside.id)?.placement ?? '{}').outside).toBeUndefined()
     expect(JSON.parse(getSessionProposal(out.id)?.placement ?? '{}')).toMatchObject({
-      outside: true,
       cwd: uiPath(outside)
     })
-    expect(cardOf(p.caller.routingId, out.id)).toMatchObject({ placement: { outside: true } })
-    // A conversion records it the same way.
-    const converted = await sessionStart(p.caller, start({ cwd: outside }))
-    const id = /p-[0-9a-f]{8}/.exec(converted.text)?.[0] ?? ''
-    expect(JSON.parse(getSessionProposal(id)?.placement ?? '{}').outside).toBe(true)
+    expect(JSON.parse(getSessionProposal(out.id)?.placement ?? '{}').outside).toBeUndefined()
   })
 })
 
@@ -3265,5 +3305,306 @@ describe('a proposal launch has one card (N4)', () => {
     expect(withSessionCards(p.caller.routingId, []).map((m) => m.id)).toEqual([
       sessionCardId(plainRef)
     ])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Wake (ADR-104 §6): a message to a closed session the sender started reopens it
+// ---------------------------------------------------------------------------
+
+describe('session wake', () => {
+  // The real flush on the fake sessions: the held row goes out as the woken turn's first item.
+  const wakeHeld = vi.fn(async (rid: string, beforeFlush?: () => void) => {
+    beforeFlush?.()
+    return flushHeldForWake(manager, rid)
+  })
+
+  beforeEach(() => {
+    wakeHeld.mockClear()
+    configureSessionTools({ manager, createSession, sendPrompt, wakeHeld })
+  })
+
+  /** A closed session in the caller's project, started by `parent` (standalone unless grouped). */
+  function coldChild(parent: Born, label: string, grouped = false): { id: string; ref: string } {
+    const id = `${label}-${randomUUID()}`
+    const prior = syncCore.getCanonicalState().directories
+    syncCore.setAppState({
+      directories: [...prior, listing(parent.caller.cwd, [{ id, title: label }])]
+    })
+    const ref = refFor('claude', id)
+    recordLinkForTests(parent.ref, ref, grouped)
+    return { id, ref }
+  }
+
+  const noteTitles = (rid: string): string[] =>
+    (syncCore.getCanonicalState().sessions[rid]?.messages ?? []).flatMap((m) =>
+      m.content.flatMap((b) => (b.type === 'context_note' ? [b.title] : []))
+    )
+
+  it('reopens a closed session the sender started, delivers the message as its turn, and says "woke"', async () => {
+    const p = born('wake-ok', { title: 'Coordinator', mode: 'acceptEdits' })
+    const child = coldChild(p, 'wake-child')
+    const out = await sessionMessage(p.caller, { session: child.ref, message: 'continue' })
+
+    expect(out.isError).toBeUndefined()
+    expect(out.text).toMatch(
+      /^woke \(the session was closed: ClaudeUI reopened it .*wake 1 of 10 today\)/
+    )
+    // Reopened on its own transcript, in no higher a mode than the sender's, and not followed.
+    expect(created).toEqual([
+      expect.objectContaining({
+        routingId: child.id,
+        resumeSessionId: child.id,
+        engineId: 'claude',
+        permissionMode: 'acceptEdits',
+        createdBy: 'agent'
+      })
+    ])
+    const woken = live.get(child.id)!
+    expect(woken.deliverNonUser).toHaveBeenCalledWith(
+      expect.objectContaining({
+        origin: 'session-message',
+        text: 'continue',
+        from: { key: p.ref, title: 'Coordinator' },
+        wake: true
+      })
+    )
+    expect(heldInboxItems(child.id)).toEqual([])
+    // One hop: the woken session is marked, and its transcript says who woke it.
+    expect(woken.originLedger.woken).toBe(true)
+    expect(noteTitles(child.id)).toEqual(['Woken by Coordinator'])
+    expect(auditFor(p.ref).find((r) => r.channel === 'session-tools:session_wake')).toMatchObject({
+      outcome: 'ok',
+      sessionId: child.ref
+    })
+  })
+
+  it('wakes a session in the same-work group, and one whose engine exited without reopening it', async () => {
+    const p = born('wake-group')
+    const grouped = coldChild(p, 'wake-grouped', true)
+    expect((await sessionMessage(p.caller, { session: grouped.ref, message: 'a' })).text).toMatch(
+      /^woke/
+    )
+
+    const idle = born('wake-exited')
+    recordLinkForTests(p.ref, idle.ref, false)
+    ;(idle.fake as unknown as { isEngineLive: () => boolean }).isEngineLive = () => false
+    created.length = 0
+    const out = await sessionMessage(p.caller, { session: idle.ref, message: 'b' })
+    expect(out.text).toMatch(/^woke/)
+    expect(created).toEqual([])
+    expect(wakeHeld).toHaveBeenLastCalledWith(idle.caller.routingId, expect.any(Function))
+    expect(idle.fake.originLedger.woken).toBe(true)
+  })
+
+  it('never wakes a session outside its family; a child reporting back wakes its starter', async () => {
+    const p = born('wake-stranger')
+    const coldId = `wake-other-${randomUUID()}`
+    syncCore.setAppState({
+      directories: [listing(p.caller.cwd, [{ id: coldId, title: 'Someone else' }])]
+    })
+    const out = await sessionMessage(p.caller, { session: refFor('claude', coldId), message: 'a' })
+    expect(out.text).toMatch(
+      /^held \(the session is closed; it sees the message at its next turn\); not woken: ClaudeUI wakes only sessions you started/
+    )
+    expect(created).toEqual([])
+    expect(wakeHeld).not.toHaveBeenCalled()
+
+    // A standalone child reporting back wakes the session that started it (the coordinator)…
+    const parent = born('wake-parent', { title: 'Coordinator' })
+    const kid = born('wake-kid', { title: 'Frontend' })
+    recordLinkForTests(parent.ref, kid.ref, false)
+    ;(parent.fake as unknown as { isEngineLive: () => boolean }).isEngineLive = () => false
+    expect(
+      (await sessionMessage(kid.caller, { session: parent.ref, message: 'done' })).text
+    ).toMatch(/^woke/)
+    expect(parent.fake.deliverNonUser).toHaveBeenCalledWith(
+      expect.objectContaining({ text: 'done', from: { key: kid.ref, title: 'Frontend' } })
+    )
+    // …the woken coordinator may wake the child back once (its reply)…
+    expect(parent.fake.originLedger.woken).toBe(true)
+    expect(parent.fake.originLedger.replyTo).toBe(kid.ref)
+    ;(kid.fake as unknown as { isEngineLive: () => boolean }).isEngineLive = () => false
+    expect((await sessionMessage(parent.caller, { session: kid.ref, message: 'x' })).text).toMatch(
+      /^woke/
+    )
+    expect(parent.fake.originLedger.replyTo).toBeNull()
+    // …and the child woken by that reply wakes no one, not even the coordinator.
+    expect(kid.fake.originLedger.woken).toBe(true)
+    expect(kid.fake.originLedger.replyTo).toBeNull()
+    parent.fake.willQueue = false // its woken turn ended
+    expect((await sessionMessage(kid.caller, { session: parent.ref, message: 'y' })).text).toMatch(
+      /not woken: this session was itself woken by another session, and wakes no one/
+    )
+  })
+
+  it('a woken child reports back by waking its coordinator once, and wakes no one else', async () => {
+    const boss = born('wake-reply-boss', { title: 'Coordinator' })
+    const kid = born('wake-reply-kid', { title: 'Frontend' })
+    recordLinkForTests(boss.ref, kid.ref, false)
+    ;(kid.fake as unknown as { isEngineLive: () => boolean }).isEngineLive = () => false
+    expect((await sessionMessage(boss.caller, { session: kid.ref, message: 'go' })).text).toMatch(
+      /^woke/
+    )
+    expect(kid.fake.originLedger.replyTo).toBe(boss.ref)
+
+    // Another session in the kid's family is not the one that woke it.
+    const grandkid = coldChild(kid, 'wake-reply-grandkid')
+    expect(
+      (await sessionMessage(kid.caller, { session: grandkid.ref, message: 'a' })).text
+    ).toMatch(/may wake only the session that woke it \(s-/)
+
+    ;(boss.fake as unknown as { isEngineLive: () => boolean }).isEngineLive = () => false
+    expect((await sessionMessage(kid.caller, { session: boss.ref, message: 'done' })).text).toMatch(
+      /^woke/
+    )
+    expect(boss.fake.originLedger.replyTo).toBeNull()
+    // The reply is spent: a second report waits for the coordinator's next turn.
+    boss.fake.willQueue = false // its woken turn ended
+    expect(
+      (await sessionMessage(kid.caller, { session: boss.ref, message: 'again' })).text
+    ).toMatch(/not woken: this session was itself woken by another session, and wakes no one/)
+  })
+
+  it('a handed-off session wakes the chats its predecessors started; a plain start passes on no such right', async () => {
+    const first = born('wake-ho-first', { title: 'Coordinator' })
+    const repo = coldChild(first, 'wake-ho-repo')
+    // first → second → third by hand-off: the third coordinator inherits both predecessors' children.
+    const second = born('wake-ho-second', { title: 'Coordinator 2' })
+    const third = born('wake-ho-third', { title: 'Coordinator 3' })
+    for (const [from, to] of [
+      [first, second],
+      [second, third]
+    ] as const) {
+      recordLink({
+        parentRef: from.ref,
+        childRef: to.ref,
+        kind: 'handoff',
+        createdBy: 'agent',
+        grouped: true,
+        state: 'live'
+      })
+    }
+    const repo2 = coldChild(second, 'wake-ho-repo2')
+    expect((await sessionMessage(third.caller, { session: repo.ref, message: 'a' })).text).toMatch(
+      /^woke/
+    )
+    expect((await sessionMessage(third.caller, { session: repo2.ref, message: 'b' })).text).toMatch(
+      /^woke/
+    )
+
+    // A session the coordinator merely started does not inherit its siblings.
+    const kid = born('wake-ho-kid')
+    recordLinkForTests(third.ref, kid.ref, false)
+    const sibling = coldChild(third, 'wake-ho-sibling')
+    expect((await sessionMessage(kid.caller, { session: sibling.ref, message: 'c' })).text).toMatch(
+      /not woken: ClaudeUI wakes only sessions you started/
+    )
+  })
+
+  it('a woken session wakes no one until its user types, then it may', async () => {
+    const p = born('wake-hop')
+    const child = coldChild(p, 'wake-hop-child')
+    p.fake.originLedger.markWoken()
+    const out = await sessionMessage(p.caller, { session: child.ref, message: 'a' })
+    expect(out.text).toMatch(/not woken: this session was itself woken by another session/)
+    expect(created).toEqual([])
+
+    // An agent brief or ClaudeUI's own instruction does not count as the user typing.
+    p.fake.originLedger.userPrompt({ agentBrief: true })
+    p.fake.originLedger.userPrompt({ hostInstruction: true })
+    expect(p.fake.originLedger.woken).toBe(true)
+    clientTypes(p.caller.routingId)
+    expect(p.fake.originLedger.woken).toBe(false)
+    expect((await sessionMessage(p.caller, { session: child.ref, message: 'b' })).text).toMatch(
+      /^woke/
+    )
+  })
+
+  it('a woken turn still counts against the agent-turn budget: a spent one starts nothing', async () => {
+    const p = born('wake-budget')
+    const idle = born('wake-budget-child')
+    recordLinkForTests(p.ref, idle.ref, false)
+    ;(idle.fake as unknown as { isEngineLive: () => boolean }).isEngineLive = () => false
+    for (let i = 0; i < 10; i++) idle.fake.originLedger.agentTurnStarted()
+    const out = await sessionMessage(p.caller, { session: idle.ref, message: 'a' })
+    expect(out.text).toMatch(/reopened but not woken: the session has used its agent-started turns/)
+    expect(idle.fake.deliverNonUser).not.toHaveBeenCalled()
+    expect(heldInboxItems(idle.caller.routingId)).toHaveLength(1)
+    expect(auditFor(p.ref).some((r) => r.channel === 'session-tools:session_wake')).toBe(false)
+  })
+
+  it('wakes an archived session and unarchives it', async () => {
+    const p = born('wake-archived')
+    const child = coldChild(p, 'wake-archived-child')
+    const other = `still-archived-${randomUUID()}`
+    saveSessionConfig({ hiddenSessions: [child.id, other] })
+    syncCore.setAppState({ hiddenSessions: [child.id, other] })
+    const out = await sessionMessage(p.caller, { session: child.ref, message: 'a' })
+    expect(out.text).toMatch(/^woke/)
+    expect(heldInboxItems(child.id)).toEqual([])
+    expect(loadSessionConfig().hiddenSessions).toEqual([other])
+    expect(syncCore.getCanonicalState().hiddenSessions).toEqual([other])
+  })
+
+  it('stops at the daily cap, counted from its own audit rows', async () => {
+    const p = born('wake-cap')
+    syncCore.setAppState({ settings: { sessionWakeDailyCap: 1 } })
+    try {
+      const first = coldChild(p, 'wake-cap-1')
+      expect((await sessionMessage(p.caller, { session: first.ref, message: 'a' })).text).toMatch(
+        /^woke .*wake 1 of 1 today/
+      )
+      const second = coldChild(p, 'wake-cap-2')
+      const out = await sessionMessage(p.caller, { session: second.ref, message: 'a' })
+      expect(out.text).toMatch(/not woken: you have used today's 1 wakes/)
+      expect(heldInboxItems(second.id)).toHaveLength(1)
+    } finally {
+      syncCore.setAppState({ settings: {} })
+    }
+  })
+
+  it('does nothing when the setting is off: the message is held as before', async () => {
+    const p = born('wake-off')
+    const child = coldChild(p, 'wake-off-child')
+    syncCore.setAppState({ settings: { sessionWake: false } })
+    try {
+      const out = await sessionMessage(p.caller, { session: child.ref, message: 'a' })
+      expect(out.text).toMatch(
+        /not woken: waking closed sessions is turned off in ClaudeUI settings/
+      )
+      expect(created).toEqual([])
+    } finally {
+      syncCore.setAppState({ settings: {} })
+    }
+  })
+
+  it('leaves the message held when the reopen fails, and audits the failure', async () => {
+    const p = born('wake-fail')
+    const child = coldChild(p, 'wake-fail-child')
+    behaviour.failCreate = 'spawn failed'
+    const out = await sessionMessage(p.caller, { session: child.ref, message: 'a' })
+    expect(out.isError).toBeUndefined()
+    expect(out.text).toMatch(/ClaudeUI could not wake it: spawn failed/)
+    expect(heldInboxItems(child.id)).toHaveLength(1)
+    expect(auditFor(p.ref).find((r) => r.channel === 'session-tools:session_wake')).toMatchObject({
+      outcome: 'error'
+    })
+  })
+
+  it('the gate lets a message to a closed session in scope through without asking', () => {
+    const p = born('wake-gate')
+    const child = coldChild(p, 'wake-gate-child')
+    expect(sessionToolsGate(p.caller, 'session_message', { session: child.ref }, {})).toEqual({
+      behavior: 'allow'
+    })
+    // Outside the scope it still asks.
+    const coldId = `wake-gate-other-${randomUUID()}`
+    syncCore.setAppState({
+      directories: [listing(p.caller.cwd, [{ id: coldId, title: 'Other' }])]
+    })
+    expect(
+      sessionToolsGate(p.caller, 'session_message', { session: refFor('claude', coldId) }, {})
+    ).toEqual({ behavior: 'ask' })
   })
 })

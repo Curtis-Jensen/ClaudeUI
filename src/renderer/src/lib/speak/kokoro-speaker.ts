@@ -28,6 +28,8 @@ export type SpeakOptions = {
   /** Which message this is, so its play button can show that it is being read. */
   key?: string
   maxChars?: number
+  /** Say only CLUD's opening line when the message has one; the whole message when it does not. */
+  cludOnly?: boolean
 }
 
 /** Words the voice gets wrong when it reads the letters: spelled on screen, respelled for the ear. */
@@ -88,24 +90,26 @@ export function chunkSpeech(text: string): string[] {
 
 export type SpeechPiece = { text: string; voice: Voice }
 
-/** The pieces to say, each with its voice: CLUD's opening line in his own, the rest in the narrator's. */
-export function speechPieces(markdown: string, maxChars?: number): SpeechPiece[] {
+/**
+ * The pieces to say, each with its voice: CLUD's opening line in his own, the rest in the
+ * narrator's. With `cludOnly`, a message that opens with CLUD's line is just that line.
+ */
+export function speechPieces(markdown: string, maxChars?: number, cludOnly = false): SpeechPiece[] {
   const clud = CLUD_LINE.exec(markdown)
   const rest = clud ? markdown.slice(clud.index + clud[0].length) : markdown
   const said = (text: string, voice: Voice): SpeechPiece[] =>
     chunkSpeech(prepareSpeech(text, maxChars)).map((piece) => ({ text: piece, voice }))
+  if (clud && cludOnly) return said(clud[1], CLUD)
   return [...(clud ? said(clud[1], CLUD) : []), ...said(rest, NARRATOR)]
 }
 
-/** What happens when a reply finishes: it is read aloud, a short jingle plays, or nothing. */
-export type SpeakMode = 'voice' | 'jingle' | 'off'
+/** Whether a finished reply is read aloud on its own. */
+export type SpeakMode = 'voice' | 'off'
 
-/** Voice unless the person picked another; the old on/off values ('1' and '0') still read right. */
+/** Voice unless the person turned it off; a saved 'jingle' from before that mode was dropped reads as voice. */
 export function getSpeakMode(): SpeakMode {
   try {
-    const saved = window.localStorage.getItem(STORAGE_KEY)
-    if (saved === '0') return 'off'
-    return saved === 'jingle' ? 'jingle' : 'voice'
+    return window.localStorage.getItem(STORAGE_KEY) === '0' ? 'off' : 'voice'
   } catch {
     return 'voice'
   }
@@ -113,40 +117,20 @@ export function getSpeakMode(): SpeakMode {
 
 export function setSpeakMode(mode: SpeakMode): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, mode === 'voice' ? '1' : mode === 'off' ? '0' : mode)
+    window.localStorage.setItem(STORAGE_KEY, mode === 'voice' ? '1' : '0')
   } catch {
     // Private mode: the choice just will not be remembered.
   }
   if (mode !== 'voice') stopSpeaking()
 }
 
-/** Reading aloud is on unless the person turned it off or chose the jingle. */
+/** Reading aloud is on unless the person turned it off. */
 export function isSpeakingEnabled(): boolean {
   return getSpeakMode() === 'voice'
 }
 
 export function setSpeakingEnabled(on: boolean): void {
   setSpeakMode(on ? 'voice' : 'off')
-}
-
-export type SpeakScope = 'final' | 'all'
-const SCOPE_KEY = 'claudeui.speakScope'
-
-/** What is read aloud on its own: just the closing summary of a turn (the default), or every reply. */
-export function getSpeakScope(): SpeakScope {
-  try {
-    return window.localStorage.getItem(SCOPE_KEY) === 'all' ? 'all' : 'final'
-  } catch {
-    return 'final'
-  }
-}
-
-export function setSpeakScope(scope: SpeakScope): void {
-  try {
-    window.localStorage.setItem(SCOPE_KEY, scope)
-  } catch {
-    // Private mode: the choice just will not be remembered.
-  }
 }
 
 let audio: AudioContext | null = null
@@ -568,9 +552,9 @@ export function stopCurrentSpeech(): void {
 async function sayNow(
   markdown: string,
   mine: number,
-  { key = null, maxChars }: { key?: string | null; maxChars?: number }
+  { key = null, maxChars, cludOnly }: { key?: string | null; maxChars?: number; cludOnly?: boolean }
 ): Promise<boolean> {
-  const pieces = speechPieces(markdown, maxChars)
+  const pieces = speechPieces(markdown, maxChars, cludOnly)
   const chunks = pieces.map((piece) => piece.text)
   if (chunks.length === 0) {
     speakLog('nothing left to say after cleaning the text', { key })
@@ -653,7 +637,7 @@ export function enqueueSpeech(markdown: string, options: SpeakOptions = {}): Pro
       speakLog('dropped from the queue: stopped before its turn', { key: options.key })
       return true
     }
-    return sayNow(markdown, mine, { key: options.key, maxChars: options.maxChars })
+    return sayNow(markdown, mine, options)
   })
   queueTail = run.catch(() => true)
   return run

@@ -5474,6 +5474,26 @@ export function listAuditLog(opts: { limit?: number; before?: number } = {}): Au
 }
 
 /**
+ * How many successful rows one actor wrote on one channel since `since` (inclusive). The
+ * session wake's daily cap counts its own audit rows, so the count survives a restart and
+ * the trail and the cap cannot disagree.
+ */
+export function countAuditRows(opts: {
+  connectionId: string
+  channel: string
+  since: number
+}): number {
+  const db = getDb()
+  const row = db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM audit_log
+       WHERE connection_id = ? AND channel = ? AND outcome = 'ok' AND ts >= ?`
+    )
+    .get(opts.connectionId, opts.channel, opts.since) as { n: number } | undefined
+  return row?.n ?? 0
+}
+
+/**
  * Audit retention (ADR-054 decision 5): a uniform moving purge, default 365
  * days, configurable with a hard 30-day FLOOR.
  *

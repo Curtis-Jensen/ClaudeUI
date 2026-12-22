@@ -979,7 +979,9 @@ const NOT_ON_THE_WIRE: Readonly<Record<string, string>> = {
   sendCloudMessage:
     'no remote registration: phone chats send to their cloud session from the desktop only, so a web client answers "not a phone chat"',
   sendToPhone:
-    'no remote registration: moving a chat to the phone runs git and claude --cloud on the desktop only'
+    'no remote registration: moving a chat to the phone runs git and claude --cloud on the desktop only',
+  takeLinkRequests:
+    'answers none: a claudeui:// link opens on the computer it was clicked on, never on the phone'
 }
 
 describe('web api-adapter — the local surface is an explicit list', () => {

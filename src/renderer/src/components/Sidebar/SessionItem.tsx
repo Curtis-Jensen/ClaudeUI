@@ -16,6 +16,7 @@ import { useSessionPrs } from '../../lib/session-pr-state'
 import { SessionPrBadge, SessionPrList, usePrListMenu } from './SessionPrs'
 import { useClockPhase } from '../../lib/clock-phase'
 import { sendChatToPhone, useSendToPhone } from '../../lib/send-to-phone'
+import { EmojiPicker, leadingEmoji, withLeadingEmoji } from './EmojiPicker'
 
 /** The border shine's cycle in seconds: keep in step with `session-row-glow` in app.css. */
 export const SHINE_CYCLE_S = 1.6
@@ -179,6 +180,14 @@ export const SessionItem = memo(function SessionItem({
   const renameRef = useRef<HTMLInputElement>(null)
   const renameCommittedRef = useRef(false)
   const [permissionsOpen, setPermissionsOpen] = useState(false)
+  // A thread's emoji is the first character of its title: changing it renames the thread.
+  const [pickingEmoji, setPickingEmoji] = useState(false)
+  useEffect(() => {
+    if (!menu.isOpen) setPickingEmoji(false)
+  }, [menu.isOpen])
+  const titleEmoji = leadingEmoji(info.title)
+  // A title that is only an emoji keeps it: a blank rename would ask the model for a new name.
+  const titleWithoutEmoji = withLeadingEmoji(info.title, '')
   // First click on the archive icon only fades the row (back burner); the second click hides it.
   // The fade stays when the mouse leaves or the row is rebuilt; sending a message in the thread
   // (unhideForSession) clears it.
@@ -579,6 +588,36 @@ export const SessionItem = memo(function SessionItem({
           >
             Auto rename
           </button>
+          {onFinishRename && (
+            <button
+              data-testid="SessionItem.setEmoji"
+              onClick={() => setPickingEmoji((v) => !v)}
+              className="w-full text-left px-3 py-1.5 text-[13px] text-text-secondary hover:bg-bg-hover hover:text-text-primary transition-colors cursor-default"
+            >
+              {titleEmoji ? 'Change emoji...' : 'Add emoji...'}
+            </button>
+          )}
+          {onFinishRename && pickingEmoji && (
+            <EmojiPicker
+              testIdPrefix="SessionItem"
+              onPick={(e) => {
+                menu.close()
+                onFinishRename(withLeadingEmoji(info.title, e))
+              }}
+            />
+          )}
+          {onFinishRename && titleEmoji && titleWithoutEmoji && (
+            <button
+              data-testid="SessionItem.removeEmoji"
+              onClick={() => {
+                menu.close()
+                onFinishRename(titleWithoutEmoji)
+              }}
+              className="w-full text-left px-3 py-1.5 text-[13px] text-text-secondary hover:bg-bg-hover hover:text-text-primary transition-colors cursor-default"
+            >
+              Remove emoji
+            </button>
+          )}
           <button
             onClick={() => {
               menu.close()

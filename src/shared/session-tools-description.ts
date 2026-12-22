@@ -92,7 +92,8 @@ export const SESSION_TOOL_LIMITS = {
   handoffChars: 20_000,
   backgroundMin: 80,
   proposalTextChars: 20_000,
-  titleMax: 60
+  titleMax: 60,
+  folderMax: 60
 } as const
 
 /** Each engine's own tool for talking to ITS subagents/teammates, as the model sees it. */
@@ -133,8 +134,13 @@ export function sessionToolDescriptions(opts: {
       "Send a message to another conversation in the user's ClaudeUI sidebar — a separate session, " +
       `not one of your own subagents or teammates.${own} The receiving session sees it labelled as ` +
       'coming from another session, not from the user. The result says delivered (it started a ' +
-      'turn), queued (it is busy and takes it into its current turn), held (it will see it at its ' +
-      'next turn; a closed session is never reopened for this) or refused. To talk to an X-Agent ' +
+      'turn), queued (it is busy and takes it into its current turn), woke (it was closed; ' +
+      'ClaudeUI reopened it and it started a turn on your message), held (it will see it at its ' +
+      'next turn; the result says why a closed one was not woken) or refused. ClaudeUI wakes only ' +
+      'a closed session you started, the one that started you, or one in your same-work group ' +
+      '(after a hand-off, also those of the session you took over), archived or not (a woken ' +
+      'archived session is unarchived), a limited number of times a day; a session that was woken may wake only the session that woke it, once (to report back), and a session woken by such a reply wakes no one. To talk ' +
+      'to an X-Agent ' +
       'you launched with dispatch_agent, pass its name or ref (session_list shows them): a running ' +
       'one takes the message into its current turn, and one that is not running is resumed and ' +
       'runs on it (its report comes back as a message from it).',
@@ -149,7 +155,9 @@ export function sessionToolDescriptions(opts: {
       'own), `cwd` (inside your working tree) and `worktree` are optional; by default the new ' +
       'session uses your engine, model, effort and permission mode. `relation` is `standalone` ' +
       '(default: separate work, shown as its own row that notes where it came from) or ' +
-      '`same_work` (it continues this work and joins the group of this session in the sidebar). The new ' +
+      '`same_work` (it continues this work and joins the group of this session in the sidebar). ' +
+      '`folder` files the new session in the sidebar folder of that name (made if it does not ' +
+      'exist; a leading emoji becomes its icon), also when a proposal is started later. The new ' +
       'session works independently and asks the user for input; nothing it does is reported back ' +
       'to you. Start one only when the user ' +
       'asked for it. With `mode: "propose"` nothing starts: the user sees a card in this ' +

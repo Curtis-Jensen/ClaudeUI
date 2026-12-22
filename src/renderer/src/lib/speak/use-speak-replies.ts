@@ -1,12 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { ChatMessage } from '../../../../shared/types'
-import {
-  enqueueSpeech,
-  getSpeakScope,
-  isSpeakingEnabled,
-  prepareSpeech,
-  stopSpeaking
-} from './kokoro-speaker'
+import { enqueueSpeech, isSpeakingEnabled, prepareSpeech, stopSpeaking } from './kokoro-speaker'
 import { speakLog as log } from './speak-log'
 import { watchForSilence } from './speak-watchdog'
 
@@ -43,17 +37,16 @@ function idsBefore(messages: readonly ChatMessage[], since: number): string[] {
 
 function say(message: ChatMessage): void {
   log('reading reply', { id: message.id, chars: textOf(message).length })
-  void enqueueSpeech(textOf(message), { key: message.id }).then((reached) => {
+  void enqueueSpeech(textOf(message), { key: message.id, cludOnly: true }).then((reached) => {
     log('reply finished', { id: message.id, reached })
     if (!reached) window.dispatchEvent(new Event(SPEAK_UNREACHABLE_EVENT))
   })
 }
 
 /**
- * Reads replies aloud on its own, while reading is on (it is by default). What it reads
- * depends on the scope: only the closing summary of a turn (the default), or every reply as
- * soon as it is finished, the short check-ins between tool calls included. A new turn, or
- * another session coming into view, goes quiet.
+ * Reads the closing summary of a turn aloud on its own, while reading is on (it is by default):
+ * just CLUD's opening line when it has one, the whole summary when it does not. The play button
+ * on a message still reads all of it. A new turn, or another session coming into view, goes quiet.
  */
 export function useSpeakReplies(
   sessionId: string | null,
@@ -103,51 +96,31 @@ export function useSpeakReplies(
     }
     current.isRunning = isRunning
     const enabled = isSpeakingEnabled()
-    const scope = getSpeakScope()
     // The closing reply is found by what is new since the baseline, not by watching `isRunning`
     // flip, so a turn that started and ended between two renders is still read.
-    const readsFinal = scope === 'final' && (current.armed || current.hadMessages)
-    if (!current.armed && !readsFinal) {
+    if (!current.armed && !current.hadMessages) {
       if (wasRunning !== isRunning) log('not armed, ignoring', { wasRunning, isRunning })
       return
     }
 
-    if (scope === 'final') {
-      // Only once the turn is over: the last new reply with words in it is the summary.
-      if (isRunning) return
-      if (!wasRunning && messages.every((m) => current.seen.has(m.id))) return
-      log('turn ended', {
-        enabled,
-        scope,
-        wasRunning,
-        messages: messages.length,
-        seen: current.seen.size
-      })
-      let summary: ChatMessage | null = null
-      for (let i = messages.length - 1; i >= 0 && !summary; i--) {
-        const message = messages[i]
-        if (current.seen.has(message.id)) break
-        if (message.role === 'assistant' && textOf(message).trim()) summary = message
-      }
-      for (const message of messages) current.seen.add(message.id)
-      if (summary && enabled) say(summary)
-      else log('nothing to read', { foundSummary: summary !== null, enabled })
-      return
-    }
-
-    // Unread replies are at the end; stop at the first message already accounted for.
-    const unread: ChatMessage[] = []
-    for (let i = messages.length - 1; i >= 0; i--) {
+    // Only once the turn is over: the last new reply with words in it is the summary.
+    if (isRunning) return
+    if (!wasRunning && messages.every((m) => current.seen.has(m.id))) return
+    log('turn ended', {
+      enabled,
+      wasRunning,
+      messages: messages.length,
+      seen: current.seen.size
+    })
+    let summary: ChatMessage | null = null
+    for (let i = messages.length - 1; i >= 0 && !summary; i--) {
       const message = messages[i]
       if (current.seen.has(message.id)) break
-      if (message.role !== 'assistant') continue
-      if (i === messages.length - 1 && isRunning) continue
-      unread.push(message)
+      if (message.role === 'assistant' && textOf(message).trim()) summary = message
     }
-    for (const message of unread.reverse()) {
-      current.seen.add(message.id)
-      if (enabled && textOf(message)) say(message)
-    }
+    for (const message of messages) current.seen.add(message.id)
+    if (summary && enabled) say(summary)
+    else log('nothing to read', { foundSummary: summary !== null, enabled })
   }, [sessionId, messages, isRunning])
 
   // A second, independent check on the above: it does not depend on `armed`, so it also

@@ -265,7 +265,8 @@ const SIDEBAR_CARD_SWEEP: Record<string, { capability: Capability; kind: 'comman
   'video-edit:status': { capability: 'config', kind: 'query' },
   'dev-server:status': { capability: 'config', kind: 'query' },
   'dev-server:control-status': { capability: 'config', kind: 'query' },
-  'dev-server:control': { capability: 'config', kind: 'command' }
+  'dev-server:control': { capability: 'config', kind: 'command' },
+  'link-inbox:take': { capability: 'config', kind: 'command' }
 }
 
 /** Every channel the two shared config modules declare: S1b plus what followed. */

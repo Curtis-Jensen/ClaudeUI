@@ -50,7 +50,7 @@ import type { ISession } from '../providers/ISession'
 import { PERMISSION_MODE_CYCLE } from '../../shared/permission-modes'
 import { normalizeContextPressure } from '../../shared/context-pressure'
 import { deleteSessionMeta, getSessionMeta } from '../services/db'
-import { flushHeld, hasHeld } from '../services/session-delivery'
+import { flushHeld, flushHeldForWake, hasHeld } from '../services/session-delivery'
 import { noteClientPrompt } from '../services/session-links'
 import { coolingUntil } from '../automode/judge-cooldown'
 import { judgeRouteKey } from '../automode/judge-http/transport'
@@ -151,6 +151,27 @@ export function sendPrompt(
   return Promise.all(waits).then(() =>
     deliverPrompt(manager, routingId, prompt, attachments, options)
   )
+}
+
+/**
+ * Start a turn on the items held for a session, with no prompt of the user's: the
+ * session tools' wake (ADR-104 §6). The same waits as {@link sendPrompt} — the
+ * resumed transcript's read first, so the woken turn is never the whole transcript
+ * — then `beforeFlush` (the wake's own note, which must land after the seed: the
+ * seed only fills an empty transcript), then the held inbox goes out as the turn.
+ * Resolves whether a turn started.
+ */
+export async function wakeHeld(
+  manager: SessionManager,
+  routingId: string,
+  beforeFlush?: () => void
+): Promise<boolean> {
+  const session = manager.get(routingId)
+  if (!session) throw new Error(`No session for routingId: ${routingId}`)
+  const seeding = syncCore.pendingSeed(routingId) ?? reseedAfterExit(session, routingId)
+  if (seeding) await seeding
+  beforeFlush?.()
+  return flushHeldForWake(manager, routingId)
 }
 
 /** Media types the engines take inline; every other upload goes to disk. */

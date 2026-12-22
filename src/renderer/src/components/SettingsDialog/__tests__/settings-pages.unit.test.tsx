@@ -126,6 +126,7 @@ describe('PAGES structure', () => {
         'judge',
         'trust',
         'session-tools',
+        'session-wake',
         'context-pressure',
         'retention'
       ],
@@ -464,7 +465,9 @@ describe('inventory guard', () => {
       // Session tools, slice 4: when a long session should hand off.
       'contextPressure',
       // Session tools, host-wide switch.
-      'sessionTools'
+      'sessionTools',
+      // Waking closed sessions (ADR-104 §6).
+      'sessionWake'
     ])
 
     expect([...reachable].sort()).toEqual([...fromSections, ...local].sort())
@@ -725,6 +728,7 @@ describe('harnesses that do not run', () => {
       'judge',
       'trust',
       'session-tools',
+      'session-wake',
       'context-pressure',
       'retention'
     ])
@@ -734,6 +738,7 @@ describe('harnesses that do not run', () => {
       'permissions',
       'judge',
       'session-tools',
+      'session-wake',
       'context-pressure',
       'retention'
     ])
@@ -742,6 +747,7 @@ describe('harnesses that do not run', () => {
       'autonomy',
       'permissions',
       'session-tools',
+      'session-wake',
       'context-pressure',
       'retention'
     ])

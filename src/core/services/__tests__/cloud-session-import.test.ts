@@ -20,7 +20,14 @@ vi.mock('../usage-fetcher', () => ({
   usageFetcher: { activeAccessToken: async () => token.value }
 }))
 const hidden = vi.hoisted(() => ({ ids: [] as string[] }))
-vi.mock('../ui-config', () => ({ loadSessionConfig: () => ({ hiddenSessions: hidden.ids }) }))
+vi.mock('../ui-config', () => ({
+  loadSessionConfig: () => ({ hiddenSessions: hidden.ids }),
+  saveSessionConfig: vi.fn((c: { hiddenSessions: string[] }) => {
+    hidden.ids = c.hiddenSessions
+  })
+}))
+const emitEvent = vi.hoisted(() => vi.fn())
+vi.mock('../sync-host', () => ({ emitEvent }))
 
 import { CloudSessionImport } from '../cloud-session-import'
 
@@ -129,7 +136,7 @@ describe('sending into an imported phone chat', () => {
               id: CLOUD_ID,
               last_event_at: 't2',
               config: {
-                sources: [{ type: 'git_repository', url: 'https://github.com/c/phone-chats' }]
+                sources: [{ type: 'git_repository', url: 'https://github.com/Curtis-Jensen/phone-chats' }]
               }
             }
           ]
@@ -173,10 +180,46 @@ describe('sending into an imported phone chat', () => {
     )
   })
 
-  it('refuses attachments and a signed-out account before sending anything', async () => {
-    await expect(cloudSessionImport.sendMessage(LOCAL_ID, 'hello', 1)).rejects.toThrow(
-      /Attachments/
-    )
+  it('sends images and PDFs as blocks ahead of the text, and writes them locally too', async () => {
+    fetchMock.mockResolvedValueOnce(json(201, {}))
+
+    await cloudSessionImport.sendMessage(LOCAL_ID, 'what is this?', [
+      { mediaType: 'image/png', base64Data: 'aW1n', fileName: 'board.png' },
+      { mediaType: 'application/pdf', base64Data: 'cGRm' }
+    ])
+
+    const expected = [
+      { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'aW1n' } },
+      {
+        type: 'document',
+        source: { type: 'base64', media_type: 'application/pdf', data: 'cGRm' }
+      },
+      { type: 'text', text: 'what is this?' }
+    ]
+    const payload = (
+      JSON.parse(String(fetchMock.mock.calls[0][1]?.body)) as {
+        events: Array<{ payload: { message: { content: unknown } } }>
+      }
+    ).events[0].payload
+    expect(payload.message.content).toEqual(expected)
+    expect(lines().at(-1)).toMatchObject({ message: { role: 'user', content: expected } })
+  })
+
+  it('sends an image with no text as the image alone', async () => {
+    fetchMock.mockResolvedValueOnce(json(201, {}))
+    await cloudSessionImport.sendMessage(LOCAL_ID, '', [
+      { mediaType: 'image/jpeg', base64Data: 'anBn' }
+    ])
+    expect(lines().at(-1)).toMatchObject({
+      message: {
+        content: [
+          { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'anBn' } }
+        ]
+      }
+    })
+  })
+
+  it('refuses a signed-out account before sending anything', async () => {
     token.value = null
     await expect(cloudSessionImport.sendMessage(LOCAL_ID, 'hello')).rejects.toThrow(/Not signed in/)
     expect(fetchMock).not.toHaveBeenCalled()
@@ -197,7 +240,7 @@ describe('importing phone chats', () => {
               id: CLOUD_ID,
               last_event_at: 't2',
               config: {
-                sources: [{ type: 'git_repository', url: 'https://github.com/c/phone-chats.git' }]
+                sources: [{ type: 'git_repository', url: 'https://github.com/Curtis-Jensen/phone-chats.git' }]
               }
             }
           ]
@@ -217,6 +260,36 @@ describe('importing phone chats', () => {
       ['u1', 'external']
     ])
   })
+
+  it("brings in chats on the user's other repos, but not other people's or archived ones", async () => {
+    const session = (id: string, url: string, status?: string) => ({
+      id,
+      title: id,
+      last_event_at: 't1',
+      session_status: status,
+      config: { sources: [{ type: 'git_repository', url }] }
+    })
+    fetchMock
+      .mockResolvedValueOnce(
+        json(200, {
+          data: [
+            session(CLOUD_ID, 'https://github.com/Curtis-Jensen/phone-chats.git'),
+            session('cse_runner', 'https://github.com/Curtis-Jensen/endless-runner'),
+            session('cse_work', 'https://github.com/JobNimbus/jobnimbus-frontend'),
+            session('cse_old', 'https://github.com/Curtis-Jensen/old-game', 'archived')
+          ]
+        })
+      )
+      .mockResolvedValueOnce(json(200, { data: [] }))
+
+    await cloudSessionImport.importOnce()
+
+    const urls = fetchMock.mock.calls.map(([u]) => String(u))
+    expect(urls).toHaveLength(2)
+    expect(urls[1]).toContain('/cse_runner/teleport-events')
+    const state = JSON.parse(fs.readFileSync(statePath, 'utf8')) as Record<string, unknown>
+    expect(Object.keys(state).sort()).toEqual([CLOUD_ID, 'cse_runner'])
+  })
 })
 
 describe('hiding a phone chat', () => {
@@ -227,7 +300,7 @@ describe('hiding a phone chat', () => {
           id: CLOUD_ID,
           last_event_at: 't2',
           config: {
-            sources: [{ type: 'git_repository', url: 'https://github.com/c/phone-chats.git' }]
+            sources: [{ type: 'git_repository', url: 'https://github.com/Curtis-Jensen/phone-chats.git' }]
           }
         }
       ]
@@ -282,6 +355,68 @@ describe('hiding a phone chat', () => {
     expect(fetchMock.mock.calls.map(([u]) => String(u))).not.toContainEqual(
       expect.stringContaining('/archive')
     )
+  })
+})
+
+describe('archiving a phone chat on the phone', () => {
+  const state = () =>
+    JSON.parse(fs.readFileSync(statePath, 'utf8')) as Record<string, { archived?: boolean }>
+
+  beforeEach(() => emitEvent.mockClear())
+
+  it('hides it in the sidebar when the list says archived, and stops importing it', async () => {
+    hidden.ids = ['other']
+    fetchMock.mockResolvedValueOnce(
+      json(200, {
+        data: [
+          {
+            id: CLOUD_ID,
+            last_event_at: 't2',
+            session_status: 'archived',
+            config: {
+              sources: [{ type: 'git_repository', url: 'https://github.com/Curtis-Jensen/phone-chats.git' }]
+            }
+          }
+        ]
+      })
+    )
+
+    await cloudSessionImport.importOnce()
+
+    expect(hidden.ids).toEqual(['other', LOCAL_ID])
+    expect(emitEvent).toHaveBeenCalledWith('config:sessions-changed', [
+      { hiddenSessions: ['other', LOCAL_ID] }
+    ])
+    expect(state()[CLOUD_ID].archived).toBe(true)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('looks up a chat missing from the list and hides it when archived', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json(200, { data: [] }))
+      .mockResolvedValueOnce(json(200, { id: CLOUD_ID, session_status: 'archived' }))
+
+    await cloudSessionImport.importOnce()
+
+    expect(String(fetchMock.mock.calls[1][0])).toBe(
+      `https://api.anthropic.com/v1/code/sessions/${CLOUD_ID}`
+    )
+    expect(hidden.ids).toEqual([LOCAL_ID])
+  })
+
+  it('leaves a chat alone when it is still active or its lookup fails', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json(200, { data: [] }))
+      .mockResolvedValueOnce(json(200, { id: CLOUD_ID, session_status: 'idle' }))
+      .mockResolvedValueOnce(json(200, { data: [] }))
+      .mockResolvedValueOnce(json(500, {}))
+
+    await cloudSessionImport.importOnce()
+    await cloudSessionImport.importOnce()
+
+    expect(hidden.ids).toEqual([])
+    expect(emitEvent).not.toHaveBeenCalled()
+    expect(state()[CLOUD_ID].archived).toBeUndefined()
   })
 })
 

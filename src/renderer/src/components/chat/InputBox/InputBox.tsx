@@ -794,7 +794,7 @@ export function InputBox(): React.JSX.Element {
       if (!sdkActive) {
         // An imported phone chat: the message goes to its cloud session, and the
         // reply comes back through the transcript. Nothing spawns here.
-        if (await window.api.sendCloudMessage(activeSessionId, prompt, attachments?.length ?? 0))
+        if (await window.api.sendCloudMessage(activeSessionId, prompt, attachments))
           return
         // The host seeds its own transcript the moment the engine spawns; a client
         // read still in flight would then lose the race and show only this turn.

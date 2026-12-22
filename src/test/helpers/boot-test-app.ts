@@ -246,8 +246,8 @@ function buildTestApi(bridge: TestIpcBridge): ClaudeAPI {
     watchSession: (routingId, sessionId, projectKey, cwd) =>
       ipcRenderer.invoke('session:watch-session', routingId, sessionId, projectKey, cwd),
     unwatchSession: (routingId) => ipcRenderer.invoke('session:unwatch-session', routingId),
-    sendCloudMessage: (routingId, text, attachmentCount) =>
-      ipcRenderer.invoke('session:cloud-send', routingId, text, attachmentCount),
+    sendCloudMessage: (routingId, text, attachments) =>
+      ipcRenderer.invoke('session:cloud-send', routingId, text, attachments),
     sendToPhone: (title, conversationText) =>
       ipcRenderer.invoke('session:send-to-phone', title, conversationText),
 
@@ -350,6 +350,7 @@ function buildTestApi(bridge: TestIpcBridge): ClaudeAPI {
     getDevServerControlStatus: async () => null,
     controlDevServer: async () => null,
     getVideoEditStatus: async () => null,
+    takeLinkRequests: async () => [],
     fetchAccountLimits: (refresh) => ipcRenderer.invoke('usage:limits', refresh ?? false),
     fetchUsageWindows: (query) => ipcRenderer.invoke('usage:windows', query ?? {}),
     fetchUsageDashboard: (range, scope) => ipcRenderer.invoke('usage:dashboard', { range, scope }),

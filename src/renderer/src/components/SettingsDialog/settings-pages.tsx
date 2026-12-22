@@ -27,7 +27,18 @@ import { EngineLogo } from '../shared/EngineLogo'
 import type { EngineCapabilities } from '../../../../shared/model-capabilities'
 import { engineMeta } from '../../../../shared/engine-meta'
 import { SECTIONS, type Section, type SettingItem } from './settings-sections'
-import { SettingRow, SettingsToggle, ActionRow, type AppliesOn } from './settings-controls'
+import {
+  SettingRow,
+  SettingsToggle,
+  SettingsSlider,
+  ActionRow,
+  type AppliesOn
+} from './settings-controls'
+import {
+  MAX_WAKE_DAILY_CAP,
+  normalizeWakeDailyCap,
+  sessionWakeEnabled
+} from '../../../../shared/session-wake'
 import type { SettingsPageId, SettingsTarget } from './settings-target'
 import { notInstalledTitle, type EngineRuns } from './harness-view'
 import { UsageHubSettings } from './UsageHubSettings'
@@ -344,6 +355,44 @@ const SESSION_TOOLS: SettingItem = {
   )
 }
 
+/**
+ * The session wake (ADR-104 §6): a message to a closed session the sender started, or one in
+ * its same-work group (its hand-off predecessors' too), reopens it. On by default, with a per-sender daily cap. Read at every
+ * message, so a change applies to the next one.
+ */
+const SESSION_WAKE: SettingItem = {
+  key: 'sessionWake',
+  label: 'Wake closed sessions',
+  keywords:
+    'wake reopen resume closed cold session message coordinator started group daily cap limit loop',
+  render: (s, u) => (
+    <>
+      <SettingsToggle
+        testid="SettingsSessionWake"
+        label="Wake closed sessions"
+        description="Lets a session's message reopen a closed session it started, the session that started it, or one in its same-work group, so it starts work without you opening it. A session that took over another by hand-off can wake that session's ones too. Until you type in it, a woken session can wake only the session that woke it, once, to report back, and a session woken that way wakes no one. Waking an archived session unarchives it."
+        modified={s.sessionWake === false}
+        onReset={() => u({ sessionWake: undefined })}
+        checked={sessionWakeEnabled(s)}
+        onChange={(v) => u({ sessionWake: v ? undefined : false })}
+      />
+      <SettingsSlider
+        testid="SettingsSessionWakeCap"
+        label="Wakes per session per day"
+        description="How many closed sessions one session may wake in a day. Past it, messages wait for you as before. A wake reloads the whole conversation, so each one costs a full turn."
+        value={normalizeWakeDailyCap(s.sessionWakeDailyCap)}
+        min={0}
+        max={MAX_WAKE_DAILY_CAP}
+        step={1}
+        dimmed={!sessionWakeEnabled(s)}
+        modified={s.sessionWakeDailyCap !== undefined}
+        onReset={() => u({ sessionWakeDailyCap: undefined })}
+        onChange={(v) => u({ sessionWakeDailyCap: v })}
+      />
+    </>
+  )
+}
+
 export const PAGE_LOCAL_ITEMS: readonly SettingItem[] = [
   SANDBOX_CROSS_LINK,
   OTHER_ENGINE_PERMISSIONS,
@@ -358,7 +407,8 @@ export const PAGE_LOCAL_ITEMS: readonly SettingItem[] = [
   CODEX_AGENT_COLOURS,
   DISPATCH_TILE_COLOUR,
   CONTEXT_PRESSURE,
-  SESSION_TOOLS
+  SESSION_TOOLS,
+  SESSION_WAKE
 ]
 
 // ── Icons (14px, stroke 1.8 — the rail size on the boards) ───────────
@@ -605,6 +655,13 @@ export const PAGES: SettingsPage[] = [
         label: 'Session tools',
         note: 'Read when a session starts, so a change applies to sessions started after it.',
         items: [SESSION_TOOLS]
+      },
+      {
+        // A message to a closed session it started reopens it (ADR-104 §6).
+        id: 'session-wake',
+        label: 'Waking sessions',
+        note: 'Read at every message, so a change applies to the next one.',
+        items: [SESSION_WAKE]
       },
       {
         // The user's threshold for continuing a long session in a new one (session tools,

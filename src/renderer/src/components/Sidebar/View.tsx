@@ -19,6 +19,8 @@ import {
   moveSessionToFolder,
   useProjectFolders
 } from '../../lib/project-folders'
+import { orderFolderGroups, useReviewReadyIds } from '../../lib/review-ready'
+import { ReviewReadyWatcher } from './ReviewReadyWatcher'
 import { usePinnedProjects } from '../../lib/pinned-projects'
 import { useContextMenu } from '../../hooks/useContextMenu'
 import { useProfile } from '../../lib/profile'
@@ -28,6 +30,7 @@ import { PinnedSessionList } from './PinnedSessionList'
 import { SettingsPanel } from './SettingsPanel'
 import { DevServerCard } from './DevServerCard'
 import { VideoEditCard } from './VideoEditCard'
+import { LinkInboxWatcher } from './LinkInboxWatcher'
 import { DeleteConfirmModal } from './DeleteConfirmModal'
 import { ModeToggle } from './ModeToggle'
 
@@ -201,6 +204,8 @@ export function SidebarView(props: SidebarViewProps): React.JSX.Element {
     onWorktreeCleanupCancel
   } = props
   const projectFolders = useProjectFolders()
+  // Threads with an open PR that are done working: listed first inside their folder.
+  const reviewReady = useReviewReadyIds()
   const pinnedProjects = usePinnedProjects()
   const chatDir = useProfile((s) => s.chatDir)
   const headerMenu = useContextMenu()
@@ -644,15 +649,40 @@ export function SidebarView(props: SidebarViewProps): React.JSX.Element {
                       const count =
                         projects.reduce((n, group) => n + group.sessions.length, 0) +
                         threadGroups.reduce((n, group) => n + group.sessions.length, 0)
+                      // Review-ready threads (and the groups holding them) go on top.
+                      const ordered = orderFolderGroups(
+                        [
+                          ...projects.map((group) => ({
+                            group,
+                            sessions: group.sessions,
+                            filed: false
+                          })),
+                          ...threadGroups.map((group) => ({
+                            group,
+                            sessions: group.sessions,
+                            filed: true
+                          }))
+                        ],
+                        reviewReady
+                      )
                       return (
                         <ProjectFolderRow key={folder.id} folder={folder} count={count}>
-                          {projects.map((group) => renderGroup(group))}
-                          {threadGroups.map((group) =>
-                            renderGroup(group, {
-                              // The Code tab keeps each project's header over its filed threads.
-                              flat: inChat ? true : undefined,
-                              keySuffix: `@${folder.id}`
-                            })
+                          {ordered.map(({ group, sessions, filed }) =>
+                            filed
+                              ? renderGroup(
+                                  { ...group, sessions },
+                                  {
+                                    // The Code tab keeps each project's header over its filed threads.
+                                    flat: inChat ? true : undefined,
+                                    keySuffix: `@${folder.id}`
+                                  }
+                                )
+                              : renderGroup({ ...group, sessions })
+                          )}
+                          {ordered.flatMap(({ sessions }) =>
+                            sessions.map((info) => (
+                              <ReviewReadyWatcher key={`ready:${info.sessionId}`} info={info} />
+                            ))
                           )}
                         </ProjectFolderRow>
                       )
@@ -670,6 +700,9 @@ export function SidebarView(props: SidebarViewProps): React.JSX.Element {
 
       {/* Video edit progress bar (desktop only: it reads this machine's vedit files) */}
       {window.api?.platform !== 'web' && <VideoEditCard />}
+
+      {/* claudeui:// links open as new threads (desktop only: the inbox is on this machine) */}
+      {window.api?.platform !== 'web' && <LinkInboxWatcher />}
 
       {/* Settings panel + Footer */}
       <SettingsPanel />

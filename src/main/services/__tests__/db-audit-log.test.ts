@@ -122,6 +122,8 @@ describe('append-only surface', () => {
       'MIN_AUDIT_RETENTION_DAYS',
       'appendAuditLog',
       'clampAuditRetentionDays',
+      // A read: the session wake's daily cap counts its own rows (ADR-104 §6).
+      'countAuditRows',
       'listAuditLog',
       'pruneAuditLog'
     ])

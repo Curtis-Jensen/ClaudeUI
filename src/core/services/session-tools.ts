@@ -36,7 +36,9 @@ import type { SendPromptOptions } from '../ipc/handlers-core'
 import type { CreateSessionArgs } from '../ipc/create-session'
 import type { CommandConnection } from '../ipc/command-registry'
 import type { SessionManager } from './session-manager'
-import { appendAuditLog } from './db'
+import { appendAuditLog, countAuditRows } from './db'
+import { agentNoteMessage } from './agent-note'
+import { normalizeWakeDailyCap, sessionWakeEnabled, wakeDayStart } from '../../shared/session-wake'
 import {
   dispatchLedger,
   isDispatchTargetSession,
@@ -62,7 +64,7 @@ import {
   type Proposal
 } from './session-proposals'
 import { noteHandedOff, noteTurnStopped } from './context-pressure'
-import { deliver, type DeliveryResult } from './session-delivery'
+import { deliver, type DeliveryResult, type HeldWhy } from './session-delivery'
 import {
   awaitingClientPrompt,
   engineOfId,
@@ -128,6 +130,11 @@ export interface SessionToolsHost {
     prompt: string,
     options: SendPromptOptions
   ) => void | Promise<void>
+  /**
+   * `handlers-core.wakeHeld` bound to the manager: start a turn on a live session's held
+   * inbox, as the user's prompt would. Absent, a message to a closed session is only held.
+   */
+  wakeHeld?: (routingId: string, beforeFlush?: () => void) => Promise<boolean>
 }
 
 let host: SessionToolsHost | null = null
@@ -232,6 +239,9 @@ function cap(text: string, max: number): string {
 // Audit (§7.6)
 // ---------------------------------------------------------------------------
 
+/** The audit channel suffix of a wake: one `ok` row per wake, which the daily cap counts. */
+const WAKE_AUDIT_TOOL = 'session_wake'
+
 /**
  * One audit row for an acting call: the calling session is the actor (`method`
  * `agent`, `label` its ref and engine, `connection_id` `session:<ref>`), the
@@ -240,7 +250,7 @@ function cap(text: string, max: number): string {
  */
 export function auditSessionToolCall(
   caller: SessionToolCaller,
-  tool: SessionToolName,
+  tool: SessionToolName | typeof WAKE_AUDIT_TOOL,
   target: string | null,
   outcome: 'ok' | 'error',
   detail: string
@@ -571,6 +581,23 @@ function scopeRefs(ref: string, table: LinkTable = readLinkTable()): Set<string>
   return out
 }
 
+/**
+ * The sessions a caller may wake: its own {@link scopeRefs}, and those of every session it
+ * continues through a hand-off chain (a handed-off coordinator inherits its predecessor's
+ * children). Only `handoff` links are walked up; a repeat ends the walk.
+ */
+function wakeScopeRefs(ref: string, table: LinkTable = readLinkTable()): Set<string> {
+  const out = scopeRefs(ref, table)
+  const seen = new Set<string>([ref])
+  let link = table.get(ref)
+  while (link && link.kind === 'handoff' && !seen.has(link.parentRef)) {
+    seen.add(link.parentRef)
+    for (const r of scopeRefs(link.parentRef, table)) out.add(r)
+    link = table.get(link.parentRef)
+  }
+  return out
+}
+
 /** Quoted session text: framed, its closing tag neutralised, so it can only ever read as data. */
 function quoted(ref: string, kind: string, text: string): string {
   const safe = text.replace(/<\/session-quote/gi, '<\\/session-quote')
@@ -878,12 +905,6 @@ function agentCreatedAndUnprompted(caller: SessionToolCaller, inMemory: boolean)
   }
 }
 
-/** Where a started session may work: this session's own tree and its worktree. */
-function allowedRoots(caller: SessionToolCaller): string[] {
-  const worktree = syncCore.getCanonicalState().worktreeInfoMap[caller.routingId]?.worktreePath
-  return [caller.cwd, ...(worktree ? [worktree] : [])].filter(Boolean)
-}
-
 /**
  * Is `candidate` the directory `root` or inside it? Both are compared by their real path, so a
  * symlink or a junction under `root` that leads out of it is outside. A path that does not exist
@@ -908,14 +929,17 @@ export function uiPath(p: string): string {
   return /^([A-Za-z]:)?\/$/.test(slashed) ? slashed : slashed.replace(/\/+$/, '')
 }
 
-/** Where a requested `cwd` lands (relative paths resolve under the caller's own), and whether that is outside its tree. */
+/**
+ * Where a requested `cwd` lands (relative paths resolve under the caller's own). A started
+ * session may work in any folder, not only under the caller's tree (owner's call, 2026-12-17),
+ * so `outside` is always false.
+ */
 function resolveCwd(
   caller: SessionToolCaller,
   requested: string | undefined
 ): { cwd: string; outside: boolean } {
   if (!requested) return { cwd: caller.cwd, outside: false }
-  const cwd = uiPath(path.resolve(caller.cwd, requested))
-  return { cwd, outside: !allowedRoots(caller).some((root) => withinOrEqual(root, cwd)) }
+  return { cwd: uiPath(path.resolve(caller.cwd, requested)), outside: false }
 }
 
 /** The directory a started session runs in, or why it may not. `outside` marks the one refusal a proposal can stand in for. */
@@ -1052,6 +1076,8 @@ export interface GateContext {
  *    project, otherwise ask;
  *  - `session_message` / `session_stop`: allowed within that same scope (group or
  *    direct origin) when the target's mode class is not above the caller's, otherwise ask;
+ *    a message to a closed session in that scope (no entry this run) is allowed: it is
+ *    held, or wakes the session no higher than the caller's mode;
  *  - `session_start`: allowed — a start the gate or the cwd cap would refuse is
  *    turned into a proposal by the service; refused here only for what stays a
  *    refusal (plan mode, a mode above the caller's, an unreadable turn), and a
@@ -1105,7 +1131,12 @@ export function sessionToolsGate(
       // the caller's own mode, so there is nothing to ask the user about.
       if (target.xAgent) return { behavior: 'allow' }
       if (!scopeRefs(callerRef(caller)).has(target.ref)) return { behavior: 'ask' }
-      const theirs = modeClass(syncCore.getCanonicalState().sessions[target.id]?.permissionMode)
+      const entry = syncCore.getCanonicalState().sessions[target.id]
+      // A session with no entry this run is closed: a message to it is held for its user,
+      // or wakes it in a mode no higher than the caller's (`wakeMode`), so there is no
+      // higher mode for the message to drive.
+      if (toolName === 'session_message' && !entry) return { behavior: 'allow' }
+      const theirs = modeClass(entry?.permissionMode)
       return theirs !== null && theirs <= callerClass(caller)
         ? { behavior: 'allow' }
         : { behavior: 'ask' }
@@ -1153,12 +1184,196 @@ export function describeDelivery(result: DeliveryResult): string {
     case 'held':
       switch (result.why) {
         case 'no-live-session':
-          return 'held (the session is closed; it sees the message at its next turn, and ClaudeUI does not reopen it for this)'
+        case 'engine-exited':
+          return 'held (the session is closed; it sees the message at its next turn)'
         case 'budget-exhausted':
           return 'held (the session has used its agent-started turns since its user last spoke; it sees the message at its next turn)'
         default:
           return "held until the session's next turn"
       }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Wake (ADR-104 §6)
+// ---------------------------------------------------------------------------
+
+/** Holds a wake can lift: the session is closed, not busy, full or out of budget. */
+const WAKEABLE_HOLDS: ReadonlySet<HeldWhy> = new Set(['no-live-session', 'engine-exited'])
+
+/** Wakes this caller has used today (its own `ok` wake audit rows since local midnight). */
+function wakesToday(caller: SessionToolCaller, now = Date.now()): number {
+  try {
+    return countAuditRows({
+      connectionId: `session:${callerRef(caller)}`,
+      channel: `session-tools:${WAKE_AUDIT_TOOL}`,
+      since: wakeDayStart(now)
+    })
+  } catch (err) {
+    // An unreadable count is no licence to wake: treat the day as spent.
+    logger.warn(LOG, `could not count today's wakes: ${errText(err)}`)
+    return Number.POSITIVE_INFINITY
+  }
+}
+
+/**
+ * Why this caller may not wake `target`, or null. The rules that keep a wake from looping
+ * or running up cost: the user's switch, the caller's daily cap, at most two hops (a woken
+ * session wakes no one until its user types, except once the session that woke it, and a
+ * session woken by that reply wakes no one), only the caller's own family ({@link wakeScopeRefs}: the
+ * sessions it started, the session that started it, and its same-work group — a child
+ * reporting back wakes its coordinator — plus that family of every session it took over by
+ * hand-off), and a host that can wake at all. An archived target may be woken; the wake
+ * unarchives it ({@link unarchiveWoken}).
+ */
+export function wakeRefusal(
+  caller: SessionToolCaller,
+  target: ResolvedSession
+): { why: string; cap?: number } | null {
+  const settings = syncCore.getCanonicalState().settings
+  if (!sessionWakeEnabled(settings)) {
+    return { why: 'waking closed sessions is turned off in ClaudeUI settings' }
+  }
+  if (!host?.wakeHeld) return { why: 'this ClaudeUI process cannot wake sessions' }
+  if (caller.xAgent) return { why: 'an X-Agent cannot wake sessions' }
+  const ledger = need().manager.get(caller.routingId)?.originLedger
+  if (ledger?.woken && ledger.replyTo !== target.ref) {
+    return {
+      why: ledger.replyTo
+        ? `this session was itself woken by another session, and until its user types here it may wake only the session that woke it (${ledger.replyTo}), once`
+        : 'this session was itself woken by another session, and wakes no one until its user types here'
+    }
+  }
+  if (!wakeScopeRefs(callerRef(caller)).has(target.ref)) {
+    return {
+      why: 'ClaudeUI wakes only sessions you started, the session that started you, ones in your same-work group, or those of a session you took over by hand-off'
+    }
+  }
+  const cap = normalizeWakeDailyCap(settings.sessionWakeDailyCap)
+  if (wakesToday(caller) >= cap) {
+    return { why: `you have used today's ${cap} wakes`, cap }
+  }
+  return null
+}
+
+/**
+ * The mode a cold session is reopened in: its last known mode when that is not above the
+ * caller's, otherwise the caller's own (as a started session inherits its starter's), so a
+ * wake never runs a session above the mode of the session that woke it.
+ */
+function wakeMode(caller: SessionToolCaller, targetId: string, engine: EngineId): string {
+  const known = syncCore.getCanonicalState().sessions[targetId]?.permissionMode
+  const knownClass = modeClass(known)
+  const mode =
+    known && knownClass !== null && knownClass <= callerClass(caller)
+      ? known
+      : caller.permissionMode
+  return gateAutoMode(engine, mode, [])
+}
+
+/**
+ * Bring a closed session back the way the user's own reopen does (create it on its
+ * transcript), never followed by a client: the user did not open it.
+ */
+async function reopenForWake(caller: SessionToolCaller, target: ResolvedSession): Promise<void> {
+  const state = syncCore.getCanonicalState()
+  const cwd = cwdOfId(target.id)
+  if (!cwd) throw new Error('its working directory is unknown')
+  const stored = state.sessionEngines[target.id]?.model
+  const model = stored && stored.engineId === target.engine ? stored.modelId : undefined
+  await need().createSession({
+    routingId: target.id,
+    cwd,
+    resumeSessionId: target.id,
+    engineId: target.engine,
+    permissionMode: wakeMode(caller, target.id, target.engine),
+    ...(model ? { model } : {}),
+    createdBy: 'agent'
+  })
+}
+
+/** A woken session is working again, so an archived one comes back to the sidebar. */
+function unarchiveWoken(ids: string[]): void {
+  const current = loadSessionConfig().hiddenSessions ?? []
+  const hiddenSessions = current.filter((id) => !ids.includes(id))
+  if (hiddenSessions.length === current.length) return
+  saveSessionConfig({ hiddenSessions })
+  // Our own write is skipped by the config watcher, so tell the windows directly.
+  emitEvent('config:sessions-changed', [{ hiddenSessions }])
+}
+
+/**
+ * A message was held because its target is closed: wake the target when the rules allow
+ * ({@link wakeRefusal}), and say what happened. The held message is the turn's first item
+ * (the user's prompt path without the prompt), the woken session is marked so it wakes no
+ * one, a note in its transcript names who woke it, and the wake is audited (the daily cap
+ * counts those rows). Anything that goes wrong leaves the message held, as before.
+ */
+async function wakeForMessage(
+  caller: SessionToolCaller,
+  target: ResolvedSession,
+  fromTitle: string,
+  why: HeldWhy,
+  heldText: string
+): Promise<string> {
+  // An X-Agent's messages to its parent wait for it as they always have (ADR-105 §4).
+  if (caller.xAgent) return heldText
+  const refusal = wakeRefusal(caller, target)
+  if (refusal) return `${heldText}; not woken: ${refusal.why}`
+  const h = need()
+  const cap = normalizeWakeDailyCap(syncCore.getCanonicalState().settings.sessionWakeDailyCap)
+  const used = wakesToday(caller) + 1
+  const liveId = target.routingId ?? target.id
+  try {
+    let routingId = liveId
+    // A Codex object whose engine exited cannot run again (its `cancel()` closes it for
+    // good), so it is reopened like a cold session, as the user's own send would.
+    if (why === 'no-live-session' || !h.manager.get(liveId) || target.engine === 'codex') {
+      await reopenForWake(caller, target)
+      routingId = target.id
+    }
+    const session = h.manager.get(routingId)
+    if (!session) throw new Error('it did not come back')
+    const callerTag = callerRef(caller)
+    // A reply wake (the caller was woken by this target) spends the caller's one reply and
+    // gives the target none, so the chain stops here; any other wake lets the target reply once.
+    const callerLedger = h.manager.get(caller.routingId)?.originLedger
+    const isReply = callerLedger?.woken === true
+    session.originLedger?.markWoken(isReply ? undefined : callerTag)
+    const started = await h.wakeHeld!(routingId, () =>
+      emitEvent('session:message', [
+        routingId,
+        agentNoteMessage({
+          id: `wake-${randomUUID().slice(0, 8)}`,
+          title: `Woken by ${fromTitle}`,
+          text: `${fromTitle} (${callerTag}) reopened this session to deliver its message (wake ${used} of ${cap} it may use today).`,
+          timestamp: Date.now(),
+          label: 'from ClaudeUI'
+        })
+      ])
+    )
+    if (!started) {
+      return `${heldText}; reopened but not woken: the session has used its agent-started turns since its user last spoke`
+    }
+    if (isReply) callerLedger.replyUsed()
+    unarchiveWoken([target.id, liveId, routingId])
+    auditSessionToolCall(
+      caller,
+      WAKE_AUDIT_TOOL,
+      target.ref,
+      'ok',
+      `woke ${target.ref} (${used}/${cap} today)`
+    )
+    return `woke (the session was closed: ClaudeUI reopened it and it started a turn on your message; wake ${used} of ${cap} today)`
+  } catch (err) {
+    auditSessionToolCall(
+      caller,
+      WAKE_AUDIT_TOOL,
+      target.ref,
+      'error',
+      `wake failed: ${errText(err)}`
+    )
+    return `${heldText}; ClaudeUI could not wake it: ${errText(err)}`
   }
 }
 
@@ -1224,7 +1439,10 @@ export async function sessionMessage(
       wake: false,
       senderModeClass: caller.permissionMode === 'bypassPermissions' ? 'bypass' : 'prompting'
     })
-    const said = describeDelivery(result)
+    let said = describeDelivery(result)
+    if (result.result === 'held' && WAKEABLE_HOLDS.has(result.why)) {
+      said = await wakeForMessage(caller, target, from.title, result.why, said)
+    }
     return finish(
       result.result === 'refused'
         ? failed(`${said} (message ${id})`)
@@ -1354,6 +1572,8 @@ export type SessionStartInput = {
   worktree?: string
   /** `same_work` puts the new session in this one's group; the default is standalone. */
   relation?: ProposalRelation
+  /** A sidebar folder, by name, to file the new session in (each client finds or makes it). */
+  folder?: string
 }
 
 export type SessionDismissProposalInput = {
@@ -1380,6 +1600,8 @@ interface NewSessionPlan {
   /** Said back to the caller when the plan differs from what it asked for. */
   notes: string[]
   worktree?: Awaited<ReturnType<typeof createWorktree>>
+  /** The sidebar folder the new session is filed in. */
+  folder?: string
 }
 
 /** The caller's own configuration, which a started session inherits unless told otherwise. */
@@ -1456,6 +1678,7 @@ async function spawnChild(
     }
   }
   recordCustomTitle(routingId, title)
+  if (plan.folder) fileInFolder(routingId, plan.cwd, plan.folder)
   const { childRef } = linkChild({
     parent: parent.routingId,
     childRoutingId: routingId,
@@ -1485,6 +1708,31 @@ function recordCustomTitle(routingId: string, title: string): void {
   } catch (err) {
     logger.warn(LOG, `could not record the title of ${routingId}: ${errText(err)}`)
   }
+}
+
+/**
+ * Ask every client to file the session in the sidebar folder named `folder`. Folders are
+ * per-client view state (the renderer's localStorage), so the host only names the folder;
+ * each client finds it by name in the session's tab or makes it.
+ */
+function fileInFolder(routingId: string, cwd: string, folder: string): void {
+  try {
+    emitEvent('session:file-in-folder', [routingId, { folder, cwd }])
+  } catch (err) {
+    logger.warn(LOG, `could not file ${routingId} in folder ${folder}: ${errText(err)}`)
+  }
+}
+
+/** A `folder` argument: absent, or a name under the limit. Returns the trimmed name or the reason it is refused. */
+function validFolder(folder: unknown): { folder?: string } | { error: string } {
+  if (folder === undefined) return {}
+  if (typeof folder !== 'string' || !folder.trim()) {
+    return { error: 'folder must be a folder name (a non-empty string).' }
+  }
+  if (folder.trim().length >= SESSION_TOOL_LIMITS.folderMax) {
+    return { error: `folder must be under ${SESSION_TOOL_LIMITS.folderMax} characters.` }
+  }
+  return { folder: folder.trim() }
 }
 
 /** Send the first prompt; a failure to send marks the link failed rather than leaving it starting. */
@@ -1539,7 +1787,8 @@ const NEW_SESSION_ARGS = [
   'permission_mode',
   'cwd',
   'worktree',
-  'relation'
+  'relation',
+  'folder'
 ] as const
 
 type ProposalCheck = { ok: true; proposal: Proposal } | { ok: false; text: string }
@@ -1602,7 +1851,10 @@ type Launched =
   | { ok: false; error: string; created?: true }
 
 /** Where a new session landed, as the tool results say it. */
-const placedText = (grouped: boolean): string => (grouped ? '(in this group)' : '(standalone)')
+const placedText = (grouped: boolean, folder?: string): string => {
+  const where = grouped ? 'in this group' : 'standalone'
+  return folder ? `(${where}, filed in the folder ${JSON.stringify(folder)})` : `(${where})`
+}
 
 /**
  * Start a pending proposal exactly as it was shown: the placement was resolved when it
@@ -1641,7 +1893,8 @@ async function launchProposal(
       effort: pl.effort,
       permissionMode: mode,
       cwd: pl.cwd,
-      notes
+      notes,
+      ...(pl.folder ? { folder: pl.folder } : {})
     }
     if (pl.worktree) {
       try {
@@ -1726,7 +1979,7 @@ export async function sessionStart(
     const notes = launched.notes.length > 0 ? ` (${launched.notes.join('; ')})` : ''
     return finish(
       ok(
-        `started ${launched.childRef} ${JSON.stringify(check.proposal.title)} ${placedText(launched.grouped)}${notes}. It is starting up; if it fails to start, its card shows it.`
+        `started ${launched.childRef} ${JSON.stringify(check.proposal.title)} ${placedText(launched.grouped, check.proposal.placement.folder)}${notes}. It is starting up; if it fails to start, its card shows it.`
       ),
       launched.childRef,
       `started proposal ${check.proposal.id}`
@@ -1744,6 +1997,9 @@ export async function sessionStart(
     const why = `relation must be one of ${PROPOSAL_RELATIONS.join(', ')}.`
     return finish(failed(why), null, `invalid: ${why}`)
   }
+  const filed = validFolder(input.folder)
+  if ('error' in filed) return finish(failed(filed.error), null, `invalid: ${filed.error}`)
+  const folder = filed.folder
   for (const [name, text] of [
     ['prompt', prompt],
     ['background', background]
@@ -1810,7 +2066,8 @@ export async function sessionStart(
       cwd: where.cwd,
       ...(input.worktree ? { worktree: input.worktree } : {}),
       relation,
-      ...(where.outside ? { outside: true } : {})
+      ...(where.outside ? { outside: true } : {}),
+      ...(folder ? { folder } : {})
     }
     const proposal = createProposal({
       parentRef: callerRef(caller),
@@ -1841,7 +2098,7 @@ export async function sessionStart(
     releaseStart(caller)
     return finish(refused(cwd.reason), null, `refused: ${cwd.reason}`)
   }
-  const plan: NewSessionPlan = { ...base, cwd: cwd.cwd }
+  const plan: NewSessionPlan = { ...base, cwd: cwd.cwd, ...(folder ? { folder } : {}) }
   if (input.worktree) {
     try {
       plan.worktree = await createWorktree(cwd.cwd, input.worktree)
@@ -1883,7 +2140,7 @@ export async function sessionStart(
   const notes = plan.notes.length > 0 ? ` (${plan.notes.join('; ')})` : ''
   return finish(
     ok(
-      `started ${spawned.childRef} ${JSON.stringify(title)} ${placedText(proposalGrouped(relation))}${notes}. It is starting up; if it fails to start, its card shows it.`
+      `started ${spawned.childRef} ${JSON.stringify(title)} ${placedText(proposalGrouped(relation), folder)}${notes}. It is starting up; if it fails to start, its card shows it.`
     ),
     spawned.childRef,
     `started ${plan.engine}${plan.model ? `/${plan.model}` : ''} in ${plan.cwd}`

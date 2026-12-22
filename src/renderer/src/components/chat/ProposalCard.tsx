@@ -77,6 +77,7 @@ export function placementParts(placement: ProposalPlacement, parentCwd: string):
   if (placement.cwd && !placement.outside && !sameDirectory(placement.cwd, parentCwd)) {
     parts.push(placement.cwd)
   }
+  if (placement.folder) parts.push(`folder ${placement.folder}`)
   return parts
 }
 

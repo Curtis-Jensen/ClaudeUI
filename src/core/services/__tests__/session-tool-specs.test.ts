@@ -75,6 +75,9 @@ describe('sessionToolJsonSchema', () => {
     })
     expect(start.relation).toMatchObject({ type: 'string', enum: ['standalone', 'same_work'] })
     expect(start.cwd.description).toContain('working tree')
+    expect(start.folder).toMatchObject({ type: 'string' })
+    expect(start.folder.description).toContain('sidebar folder')
+    expect(sessionToolJsonSchema('session_start').required ?? []).not.toContain('folder')
     const list = sessionToolJsonSchema('session_list').properties as Record<
       string,
       Record<string, unknown>
@@ -88,7 +91,9 @@ describe('sessionToolJsonSchema', () => {
       sessionToolsGuidanceParts({ toolPrefix: '' }),
       Object.values(SESSION_TOOL_SHAPES).map((shape) => Object.keys(shape))
     ])
-    expect(everything).not.toMatch(/wake_when_done|wakeParent|wake/i)
+    // "wake" itself is allowed since the session wake (ADR-104 §6, 2026-12-17): the
+    // message result says "woke". The old report-back flags stay out.
+    expect(everything).not.toMatch(/wake_when_done|wakeParent/i)
     expect(everything).not.toMatch(/\bparent\b|\bchild(ren)?\b|\bnest/i)
     for (const name of SESSION_TOOL_NAMES) {
       expect(Object.keys(SESSION_TOOL_SHAPES[name]), name).not.toContain('wake_when_done')

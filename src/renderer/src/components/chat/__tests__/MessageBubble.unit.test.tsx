@@ -299,6 +299,48 @@ describe('MessageBubble', () => {
       expect(container).toBeInTheDocument()
     })
 
+    it('shows the images a SendUserFile call delivered under its note row', async () => {
+      const getSentFilePreview = vi.fn((_key: string, p: string) =>
+        Promise.resolve({ src: `data:image/jpeg;base64,${btoa(p)}` })
+      )
+      ;(window.api as any).getSentFilePreview = getSentFilePreview
+      const toolUseId = 'tool-send'
+      const msg = makeChatMessage({
+        role: 'assistant',
+        content: [
+          makeToolUseBlock(
+            'SendUserFile',
+            { files: ['/tmp/kale.jpg', 'chard.jpg', '/tmp/notes.txt'], display: 'render' },
+            toolUseId
+          ),
+          makeToolResultBlock(toolUseId, '3 files delivered to user')
+        ]
+      })
+      render(<MessageBubble message={msg} pendingApprovals={[]} isLastAssistant={true} />)
+      const images = await screen.findAllByTestId('MarkdownImage')
+      // The text file stays a note-row mention; the relative path resolves against the cwd.
+      expect(images).toHaveLength(2)
+      expect(getSentFilePreview.mock.calls.map((c) => c[1])).toEqual([
+        '/tmp/kale.jpg',
+        '/test/chard.jpg'
+      ])
+    })
+
+    it('keeps SendUserFile images out of the thread for attach and failed calls', () => {
+      ;(window.api as any).getSentFilePreview = vi.fn()
+      const msg = makeChatMessage({
+        role: 'assistant',
+        content: [
+          makeToolUseBlock('SendUserFile', { files: ['/tmp/a.jpg'], display: 'attach' }, 't-a'),
+          makeToolResultBlock('t-a', 'delivered'),
+          makeToolUseBlock('SendUserFile', { files: ['/tmp/b.jpg'] }, 't-b'),
+          makeToolResultBlock('t-b', 'File does not exist', true)
+        ]
+      })
+      render(<MessageBubble message={msg} pendingApprovals={[]} isLastAssistant={true} />)
+      expect(screen.queryByTestId('SentFileImages')).not.toBeInTheDocument()
+    })
+
     it('hides Agent/Task tools (only code edits are shown)', () => {
       const msg = makeChatMessage({
         role: 'assistant',

@@ -35,6 +35,8 @@ import { detectOutputFormat } from '../../../lib/shell-highlight'
 import { groupSearchResult } from '../tool-registry/kinds/SearchBody'
 import { TERMINAL_BOX_MAX_HEIGHT } from '../terminal-box'
 import { stripMoodTag } from '../../../../../shared/mood'
+import { SEND_USER_FILE_TOOL } from '../../../../../shared/derive-session'
+import { isImagePath } from '../../../../../shared/file-mime'
 
 // ── Settings that change the default rendering ───────────────────────────────
 
@@ -157,6 +159,9 @@ const RESULT_IMAGE_GAP = 8
 const DECISION_STRIP = 32
 /** One-row cards: TodoToolBlock / SleepRow `h-7`, ToolNoteRow `min-h-7`. */
 const ROW_CARD = 28
+/** SentFileImages: `pt-1` wrapper, MarkdownImage `max-h-[360px] my-1`. */
+const SENT_IMAGES_PAD = 4
+const SENT_IMAGE = 360 + 8
 /** TaskCard collapsed: header h-9 + border-b, then the footer strip (px-3 py-1.5 + chips). */
 const TASK_CARD = 36 + 1 + 31 + 2
 /** Header-only lifted cards (ExitPlanModeCard / AskUserQuestionBlock collapsed): h-9 + borders. */
@@ -616,6 +621,18 @@ function passiveCardHeight(
   return h
 }
 
+/** The images a successful SendUserFile call shows under its note row (SentFileImages), one per row. */
+function sentImagesHeight(block: ToolUseBlock, result: ToolResultBlockLike | undefined): number {
+  if (block.toolName !== SEND_USER_FILE_TOOL || !result || result.isError) return 0
+  const input = block.toolInput
+  if (!input || input.display === 'attach') return 0
+  const raw = input.files
+  const images = (Array.isArray(raw) ? raw : [raw]).filter(
+    (p) => typeof p === 'string' && isImagePath(p)
+  ).length
+  return images > 0 ? SENT_IMAGES_PAD + images * (SENT_IMAGE + RESULT_IMAGE_GAP) : 0
+}
+
 function toolHeight(
   block: ToolUseBlock,
   result: ToolResultBlockLike | undefined,
@@ -637,8 +654,9 @@ function toolHeight(
   switch (view.kind) {
     case 'todo':
     case 'sleep':
-    case 'note':
       return ROW_CARD
+    case 'note':
+      return ROW_CARD + sentImagesHeight(block, result)
     case 'task':
       return TASK_CARD
     case 'plan':

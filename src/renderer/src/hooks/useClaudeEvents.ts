@@ -42,6 +42,7 @@ import { showVoiceNotice } from '../lib/voice/voice-notice'
 import { voiceController } from '../lib/voice/voice-controller'
 import { applyVoicePackStatus, refreshVoicePackStatus } from '../lib/voice/voice-pack-store'
 import { hasWakingTask } from '../lib/task-types'
+import { fileRequestedSession } from '../lib/folder-filing'
 import { isCreatedWorktree } from '../../../shared/linked-worktree'
 import { approvalActionName } from '../components/chat/tool-registry/approval-action'
 import type {
@@ -774,6 +775,11 @@ function observeReplicatedEvent(channel: string, args: unknown[]): void {
       window.api.saveSlashCommands(commands).catch(() => {})
       return
     }
+
+    // An agent started this session with session_start `folder`: file it in that sidebar folder.
+    case 'session:file-in-folder':
+      fileRequestedSession(routingId, args[1])
+      return
 
     default:
       return

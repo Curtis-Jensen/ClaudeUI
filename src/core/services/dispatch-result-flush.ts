@@ -20,9 +20,9 @@
  * `disconnected` (not live), and the respawn emits `idle` (live) again. So the constructor's
  * status is skipped (the engine is not up) and the first live `idle` flushes. A reopened
  * session spawns nothing until the user's prompt, whose own flush then delivers the inbox
- * before the engine starts: "a message never resumes a closed session" (ADR-104 §6) stays
- * true — the flush follows the user's action that brought the parent back, never a
- * delivery of its own.
+ * before the engine starts: this edge never resumes a closed session itself — the flush
+ * follows whatever brought the parent back (the user's action, or a session's wake, ADR-104
+ * §6), never a delivery of its own.
  *
  * De-dup: the edge disarms the session before it flushes, and the flush runs on the
  * target's delivery chain, so a user prompt's flush and this one cannot deliver a row twice

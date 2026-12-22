@@ -1080,6 +1080,7 @@ describe('a harness that does not run (ADR-082 §8)', () => {
       'permissions',
       'judge',
       'session-tools',
+      'session-wake',
       'context-pressure',
       'retention'
     ])
@@ -1093,6 +1094,7 @@ describe('a harness that does not run (ADR-082 §8)', () => {
       'autonomy',
       'permissions',
       'session-tools',
+      'session-wake',
       'context-pressure',
       'retention'
     ])

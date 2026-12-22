@@ -15,6 +15,8 @@ import { ThinkingBlock } from './ThinkingBlock'
 import { TodoToolBlock } from './TodoToolBlock'
 import { SleepRow } from './SleepRow'
 import { ToolNoteRow } from './ToolNoteRow'
+import { SentFileImages } from './SentFileImages'
+import { SEND_USER_FILE_TOOL } from '../../../../shared/derive-session'
 import { ContextNoteBlock } from './ContextNoteBlock'
 import { PeerHoldRow } from './PeerHoldRow'
 import { SessionCard } from './SessionCard'
@@ -112,7 +114,7 @@ function renderToolBlock(
     return <SleepRow key={key} block={block} result={result} view={view} />
   }
   if (kind === 'note' && view.kind === 'note') {
-    return (
+    const row = (
       <ToolNoteRow
         key={key}
         block={block}
@@ -121,6 +123,16 @@ function renderToolBlock(
         displayName={toolMap.displayName(block.toolName)}
       />
     )
+    // A delivered image is something to look at, not just a line saying it was sent.
+    if (block.toolName === SEND_USER_FILE_TOOL && result && !result.isError) {
+      return (
+        <div key={key}>
+          {row}
+          <SentFileImages input={block.toolInput} />
+        </div>
+      )
+    }
+    return row
   }
   if (kind === 'task' && view.kind === 'task') {
     return (

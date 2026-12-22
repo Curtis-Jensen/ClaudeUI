@@ -1062,7 +1062,7 @@ describe('InputBox FC — rendered', () => {
 
     await viewProps.onSend()
 
-    expect(ipcCalls['session:cloud-send']).toEqual([[FC_ROUTE, 'hello phone', 0]])
+    expect(ipcCalls['session:cloud-send']).toEqual([[FC_ROUTE, 'hello phone', undefined]])
     expect(ipcCalls['session:create']).toBeUndefined()
     expect(ipcCalls['session:send']).toBeUndefined()
     expect(useSessionStore.getState().sessions[FC_ROUTE].sdkActive).toBe(false)

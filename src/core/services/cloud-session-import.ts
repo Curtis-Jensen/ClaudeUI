@@ -6,14 +6,17 @@ import { logger } from './logger'
 import { chatDir } from './profile'
 import { getCliUserAgent, usageFetcher } from './usage-fetcher'
 import { localPathForKey } from './session-store-mirror'
-import { loadSessionConfig } from './ui-config'
+import { loadSessionConfig, saveSessionConfig } from './ui-config'
+import { emitEvent } from './sync-host'
+import type { AttachmentUpload } from '../../shared/types'
 
 /**
  * Brings Claude Code cloud sessions (claude.ai/code, started from the Claude
  * phone app) onto this computer, the way `claude --teleport` loads them, but
  * without the picker and without sending a message: every few minutes, each
- * cloud session on the `phone-chats` GitHub repo is downloaded and written as a
- * normal transcript under `~/.claude/projects`, where the sidebar lists it.
+ * cloud session on one of the user's GitHub repos is downloaded and written as a
+ * normal transcript under the `phone-chats` folder in `~/.claude/projects`, where
+ * the sidebar lists it.
  *
  * Uses the same unofficial endpoints cli.js 2.1.308 uses for teleport
  * (`/v1/code/sessions`, `/teleport-events`), so a Claude Code update can break
@@ -28,10 +31,12 @@ import { loadSessionConfig } from './ui-config'
  * Hiding an imported chat in the sidebar archives its cloud session on the next
  * poll (POST `/v1/code/sessions/<id>/archive`, as cli.js `archiveRemoteSession`
  * does), so it leaves the phone's list too. Unhiding does not bring it back there.
+ * The other way round, a session archived on the phone is hidden in the sidebar.
  */
 
 const API = 'https://api.anthropic.com'
 const REPO_NAME = 'phone-chats'
+const REPO_OWNER = 'Curtis-Jensen'
 // Inside the Chat tab's folder, so phone chats list under Chat rather than Code.
 const LOCAL_CWD = path.join(chatDir(), REPO_NAME)
 const STATE_PATH = path.join(os.homedir(), '.claude', 'ui', 'cloud-imports.json')
@@ -45,6 +50,7 @@ interface CloudSession {
   id: string
   title?: string
   last_event_at?: string
+  session_status?: string
   config?: { sources?: Array<{ type?: string; url?: string }> }
 }
 
@@ -82,11 +88,15 @@ function organizationUuid(): string | null {
   }
 }
 
-function isPhoneChatsRepo(s: CloudSession): boolean {
+/**
+ * A session on one of the user's own GitHub repos: `phone-chats`, or a repo a phone
+ * chat made for its project (an Android app gets its own repo to build in).
+ */
+function isOwnRepo(s: CloudSession): boolean {
   return (s.config?.sources ?? []).some(
     (src) =>
       src.type === 'git_repository' &&
-      new RegExp(`/${REPO_NAME}(\\.git)?/?$`, 'i').test(src.url ?? '')
+      new RegExp(`github\\.com/${REPO_OWNER}/[^/]+?(\\.git)?/?$`, 'i').test(src.url ?? '')
   )
 }
 
@@ -113,6 +123,23 @@ function readEntries(file: string): Array<Record<string, unknown>> {
  */
 function withUserType(e: Record<string, unknown>): Record<string, unknown> {
   return e.type === 'user' && e.userType === undefined ? { ...e, userType: 'external' } : e
+}
+
+/**
+ * A message's content: plain text alone, or image and PDF blocks followed by
+ * the text, built the way a local Claude chat sends them.
+ */
+function messageContent(
+  text: string,
+  attachments: AttachmentUpload[]
+): string | Array<Record<string, unknown>> {
+  if (attachments.length === 0) return text
+  const blocks: Array<Record<string, unknown>> = attachments.map((att) => ({
+    type: att.mediaType === 'application/pdf' ? 'document' : 'image',
+    source: { type: 'base64', media_type: att.mediaType, data: att.base64Data }
+  }))
+  if (text) blocks.push({ type: 'text', text })
+  return blocks
 }
 
 export class CloudSessionImport {
@@ -177,10 +204,13 @@ export class CloudSessionImport {
 
     for (const { localId } of Object.values(state)) this.stampUserType(localId)
     await this.archiveHidden(state, headers)
+    await this.hideArchived(state, list.data ?? [], headers)
 
-    for (const s of (list.data ?? []).filter(isPhoneChatsRepo)) {
+    for (const s of (list.data ?? []).filter(isOwnRepo)) {
       const known = state[s.id]
       if (known?.archived || (known && known.lastEventAt === s.last_event_at)) continue
+      // An archived session never seen here stays out, rather than arriving only to be hidden.
+      if (!known && s.session_status === 'archived') continue
       const localId = known?.localId ?? randomUUID()
       const file = this.transcriptPath(localId)
       if (!file) continue
@@ -239,6 +269,51 @@ export class CloudSessionImport {
     }
   }
 
+  /**
+   * Hide in the sidebar every imported chat archived on the phone, marking each
+   * `archived` in `state` so it is not imported again. The list may leave archived
+   * sessions out, so one missing from it is looked up by id; a failed lookup is
+   * retried next poll.
+   */
+  private async hideArchived(
+    state: ImportState,
+    listed: CloudSession[],
+    headers: Record<string, string>
+  ): Promise<void> {
+    const byId = new Map(listed.map((s) => [s.id, s]))
+    const toHide: string[] = []
+    for (const [cloudId, entry] of Object.entries(state)) {
+      if (entry.archived) continue
+      let status = byId.get(cloudId)?.session_status
+      if (!byId.has(cloudId)) {
+        try {
+          status = (
+            await this.getJson<CloudSession>(
+              `${API}/v1/code/sessions/${encodeURIComponent(cloudId)}`,
+              headers
+            )
+          ).session_status
+        } catch (err) {
+          logger.warn(
+            'CloudImport',
+            `status of ${cloudId} failed: ${err instanceof Error ? err.message : String(err)}`
+          )
+          continue
+        }
+      }
+      if (status !== 'archived') continue
+      entry.archived = true
+      toHide.push(entry.localId)
+      logger.info('CloudImport', `hid phone chat ${cloudId}, archived on the phone`)
+    }
+    if (toHide.length === 0) return
+    const current = loadSessionConfig().hiddenSessions ?? []
+    const hiddenSessions = [...current, ...toHide.filter((id) => !current.includes(id))]
+    saveSessionConfig({ hiddenSessions })
+    // Our own write is skipped by the config watcher, so tell the windows directly.
+    emitEvent('config:sessions-changed', [{ hiddenSessions }])
+  }
+
   /** The imported chat's transcript file, or null for an id that cannot be one. */
   private transcriptPath(localId: string): string | null {
     return localPathForKey({ projectKey: projectKeyFor(LOCAL_CWD), sessionId: localId })
@@ -275,16 +350,19 @@ export class CloudSessionImport {
    * the usual way). On success the message is added to the local transcript at
    * once and polling speeds up for the reply. Throws a readable error otherwise.
    */
-  async sendMessage(localId: string, text: string, attachmentCount = 0): Promise<boolean> {
+  async sendMessage(
+    localId: string,
+    text: string,
+    attachments: AttachmentUpload[] = []
+  ): Promise<boolean> {
     const cloudId = this.cloudIdFor(localId)
     if (!cloudId) return false
-    if (attachmentCount > 0)
-      throw new Error('Attachments cannot be sent to a phone chat yet. Send the text on its own.')
     const token = await usageFetcher.activeAccessToken()
     if (!token)
       throw new Error('Not signed in to Claude, so the message could not reach the phone chat.')
 
     const uuid = randomUUID()
+    const content = messageContent(text, attachments)
     const body = {
       events: [
         {
@@ -293,7 +371,7 @@ export class CloudSessionImport {
             session_id: cloudId,
             type: 'user',
             parent_tool_use_id: null,
-            message: { role: 'user', content: text }
+            message: { role: 'user', content }
           }
         }
       ]
@@ -333,7 +411,7 @@ export class CloudSessionImport {
         parentUuid: last?.uuid ?? null,
         isSidechain: false,
         userType: 'external',
-        message: { role: 'user', content: text },
+        message: { role: 'user', content },
         uuid,
         timestamp: new Date().toISOString(),
         sessionId: localId,

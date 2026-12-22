@@ -25,7 +25,6 @@ import {
 import { LookPicker } from './LookPicker'
 import { MoodFace } from './MoodFace'
 import { MoodPicker } from './MoodPicker'
-import { ScopeToggle } from './ScopeToggle'
 import { SfxToggle } from './SfxToggle'
 import { SpeakToggle } from './SpeakToggle'
 
@@ -470,7 +469,6 @@ export function FaceCorner({
           }}
         >
           <SpeakToggle />
-          <ScopeToggle />
           <LookPicker onOpenChange={setPickerOpen} />
           <MoodPicker
             mood={previewMood ?? mood}

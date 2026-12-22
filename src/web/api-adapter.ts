@@ -1213,7 +1213,9 @@ export function createWebSocketApi(connection: RemoteConnection): ClaudeAPI {
     getDevServerStatus: () => unwrap('dev-server:status'),
     getDevServerControlStatus: () => unwrap('dev-server:control-status'),
     controlDevServer: (action) => unwrap('dev-server:control', action),
-    getVideoEditStatus: () => unwrap('video-edit:status')
+    getVideoEditStatus: () => unwrap('video-edit:status'),
+    // A link opens on the computer it was clicked on, never on the phone.
+    takeLinkRequests: async () => []
   }
 
   return api

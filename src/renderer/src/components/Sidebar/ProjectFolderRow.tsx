@@ -13,27 +13,7 @@ import {
   type ProjectFolder
 } from '../../lib/project-folders'
 import { useContextMenu } from '../../hooks/useContextMenu'
-
-const FOLDER_EMOJIS = [
-  '📁',
-  '⭐',
-  '🔥',
-  '💼',
-  '🏠',
-  '🎮',
-  '🎵',
-  '🎨',
-  '🧪',
-  '🚀',
-  '🐛',
-  '📚',
-  '💡',
-  '🛠️',
-  '📦',
-  '🌱',
-  '🔒',
-  '❤️'
-]
+import { EmojiPicker } from './EmojiPicker'
 
 /** "+ Folder" in the Projects header: swaps itself for a name box until Enter or Escape. */
 export function NewFolderButton({ mode }: { mode: FolderMode }): React.JSX.Element {
@@ -214,36 +194,14 @@ export function ProjectFolderRow({
             {folder.emoji ? 'Change emoji...' : 'Add emoji...'}
           </button>
           {pickingEmoji && (
-            <div className="px-3 py-1.5">
-              <div className="grid grid-cols-6 gap-1">
-                {FOLDER_EMOJIS.map((e) => (
-                  <button
-                    key={e}
-                    type="button"
-                    data-testid="ProjectFolder.emojiChoice"
-                    className="text-[16px] leading-none p-1 rounded hover:bg-bg-hover cursor-default"
-                    onClick={() => {
-                      setProjectFolderEmoji(folder.id, e)
-                      setPickingEmoji(false)
-                      menu.close()
-                    }}
-                  >
-                    {e}
-                  </button>
-                ))}
-              </div>
-              <input
-                data-testid="ProjectFolder.emojiInput"
-                placeholder="Or type / paste one"
-                onKeyDown={(e) => {
-                  if (e.key !== 'Enter') return
-                  setProjectFolderEmoji(folder.id, e.currentTarget.value)
-                  setPickingEmoji(false)
-                  menu.close()
-                }}
-                className="mt-1.5 w-full bg-transparent border-b border-accent text-[12px] text-text-primary outline-none placeholder:text-text-muted/50"
-              />
-            </div>
+            <EmojiPicker
+              testIdPrefix="ProjectFolder"
+              onPick={(e) => {
+                setProjectFolderEmoji(folder.id, e)
+                setPickingEmoji(false)
+                menu.close()
+              }}
+            />
           )}
           {folder.emoji && (
             <button

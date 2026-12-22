@@ -702,6 +702,9 @@ app.whenReady().then(() => {
   // Set app user model id for windows
   electronApp.setAppUserModelId('com.electron')
 
+  // An unpackaged run is Electron.app, so the dock would show Electron's icon.
+  if (process.platform === 'darwin' && !app.isPackaged) app.dock?.setIcon(icon)
+
   // Serve mockup HTML + sibling assets via mockup-asset:// (per-mockup sub-origin).
   registerMockupAssetHandler()
 

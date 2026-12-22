@@ -2,7 +2,6 @@ import { v4 as uuid } from 'uuid'
 import { useSessionStore } from '../../stores/session-store'
 import {
   getSpeakingKey,
-  getSpeakScope,
   isSpeakingEnabled,
   isSpeechActive,
   subscribeSpeaking
@@ -21,7 +20,7 @@ let repairStarted = false
 function repairPrompt(messageId: string, chars: number): string {
   return [
     'ClaudeUI read-aloud missed a reply: reading aloud was on, a finished reply arrived, and nothing',
-    `started sounding within ${SILENCE_LIMIT_MS / 1000}s. Message ${messageId}, ${chars} characters, speak scope "${getSpeakScope()}".`,
+    `started sounding within ${SILENCE_LIMIT_MS / 1000}s. Message ${messageId}, ${chars} characters.`,
     'It happens now and then, not every time. Please find out why and fix it.',
     '',
     'Start with src/renderer/src/lib/speak/use-speak-replies.ts (the `armed` gate only opens when a turn is',

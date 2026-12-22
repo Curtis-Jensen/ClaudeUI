@@ -54,6 +54,8 @@ export interface ProposalPlacement {
   outside?: boolean
   /** Absent on a proposal made before relations existed: read as `standalone`. */
   relation?: ProposalRelation
+  /** The sidebar folder the started session is filed in (found or made by name on each client). */
+  folder?: string
 }
 
 export type ProposalState = 'pending' | 'started' | 'dismissed'

@@ -22,6 +22,11 @@
  * has heard from a client yet (`agentCreated`), and how many sessions this turn
  * has started.
  *
+ * The wake (ADR-104 §6) adds `woken`: another session reopened this one to deliver its
+ * message. A woken session wakes no one until a client types into it, except once the
+ * session that woke it (`replyTo`: a child reporting back to its coordinator); a session
+ * woken by that reply wakes no one. A wake chain is at most two hops deep.
+ *
  * Lives on the session object, so it follows a rekey for free and dies with the
  * session. Memory only, like the other per-process guards (`BlockedCallLedger`).
  */
@@ -54,6 +59,8 @@ export class TurnOriginLedger {
   private dispatchCapLogged = false
   private hostTurn = false
   private createdByAgent = false
+  private wokenByAgent = false
+  private replyRef: string | null = null
   private sessionStarts = 0
   private proposalCount = 0
 
@@ -95,6 +102,19 @@ export class TurnOriginLedger {
     return this.createdByAgent
   }
 
+  /**
+   * Did another session wake this one, with no client prompt since? Set by the wake;
+   * cleared only by a client prompt, like {@link agentCreated}.
+   */
+  get woken(): boolean {
+    return this.wokenByAgent
+  }
+
+  /** The one session a woken session may still wake, once: the one that woke it. Null when none. */
+  get replyTo(): string | null {
+    return this.wokenByAgent ? this.replyRef : null
+  }
+
   /** Sessions this user turn has started so far. */
   get sessionStartsSinceUser(): number {
     return this.sessionStarts
@@ -128,12 +148,31 @@ export class TurnOriginLedger {
     this.sessionStarts = 0
     this.proposalCount = 0
     this.hostTurn = kind.hostInstruction === true
-    if (!kind.hostInstruction && !kind.agentBrief) this.createdByAgent = false
+    if (!kind.hostInstruction && !kind.agentBrief) {
+      this.createdByAgent = false
+      this.wokenByAgent = false
+      this.replyRef = null
+    }
   }
 
   /** This session was started by another session's tool: no client has spoken to it yet. */
   markAgentCreated(): void {
     this.createdByAgent = true
+  }
+
+  /**
+   * Another session's message woke this one: it cannot wake others until a client prompts
+   * it, except `replyTo` once (the waker's ref; omitted for a wake that was itself a reply).
+   * A later wake replaces the reply right.
+   */
+  markWoken(replyTo?: string): void {
+    this.wokenByAgent = true
+    this.replyRef = replyTo ?? null
+  }
+
+  /** The reply wake was used: this session now wakes no one until a client prompts it. */
+  replyUsed(): void {
+    this.replyRef = null
   }
 
   /** This turn started a session. */

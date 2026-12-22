@@ -144,7 +144,8 @@ describe('DirectoryItem ⋯ button', () => {
       'New session here',
       'Rename project...',
       'Pin project',
-      'New emoji',
+      'Change emoji...',
+      'Suggest a new emoji',
       'Remove emoji',
       'Hide project',
       'Delete project...'

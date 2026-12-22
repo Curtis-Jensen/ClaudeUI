@@ -180,6 +180,45 @@ export function moveSessionToFolder(sessionId: string, folderId: string | null):
   commit({ ...state, sessionAssignments })
 }
 
+/**
+ * File one thread in the folder named `name` in the `mode` tab, making the folder when there
+ * is none (an agent's session_start `folder`). A leading emoji in the name becomes the new
+ * folder's emoji, and a folder matches by its name with or without that emoji, so
+ * "🩹 Paper cuts" finds a folder the user named "Paper cuts" too. Returns the folder's id,
+ * or null for a blank name.
+ */
+export function fileSessionInFolderNamed(
+  sessionId: string,
+  name: string,
+  mode: FolderMode
+): string | null {
+  const full = name.trim()
+  if (!full) return null
+  const first = firstGrapheme(full)
+  const emoji = /^\p{Extended_Pictographic}/u.test(first) ? first : ''
+  const bare = emoji ? full.slice(first.length).trim() : full
+  const wanted = new Set([full, bare].filter(Boolean).map((n) => n.toLocaleLowerCase()))
+  const existing = state.folders.find(
+    (f) => f.mode === mode && wanted.has(f.name.trim().toLocaleLowerCase())
+  )
+  let id = existing?.id ?? null
+  if (!id) {
+    id = createProjectFolder(bare || full, mode)
+    if (!id) return null
+    if (emoji && bare) setProjectFolderEmoji(id, emoji)
+  }
+  if (state.sessionAssignments[sessionId] !== id) moveSessionToFolder(sessionId, id)
+  return id
+}
+
+/** A session re-keyed to its engine's id keeps its folder. */
+export function carrySessionFolder(oldId: string, newId: string): void {
+  const folderId = state.sessionAssignments[oldId]
+  if (!folderId || oldId === newId) return
+  const { [oldId]: _old, ...rest } = state.sessionAssignments
+  commit({ ...state, sessionAssignments: { ...rest, [newId]: folderId } })
+}
+
 export function useProjectFolders(): ProjectFolders {
   return useSyncExternalStore(subscribe, () => state)
 }

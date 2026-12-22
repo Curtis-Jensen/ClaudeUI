@@ -64,6 +64,12 @@ export const SESSION_TOOL_SHAPES: Record<SessionToolName, Record<string, z.ZodTy
       .optional()
       .describe(
         'same_work: this continues the current work (the new session joins its group). Default standalone: separate work.'
+      ),
+    folder: z
+      .string()
+      .optional()
+      .describe(
+        'A sidebar folder to file the new session in, by name (made if missing; a leading emoji becomes its icon)'
       )
   },
   session_dismiss_proposal: {

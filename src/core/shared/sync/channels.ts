@@ -431,6 +431,12 @@ export const CHANNEL_SPECS: Readonly<Record<string, ChannelSpec>> = {
     canonical: false,
     why: 'Per-cwd git summary. Fans out today; FullStateSnapshot carries no git summaries in 4a, so canonical does not hold them (recorded gap — sync-core.md lists them as replicated state for a later stage).'
   },
+  'session:file-in-folder': {
+    cls: 'replicated',
+    ring: true,
+    canonical: false,
+    why: 'A session started with `session_start` `folder` (ADR-104): args `[routingId, {folder, cwd}]` ask each client to file the session in the sidebar folder of that name, found or made in the tab its cwd belongs to. Sidebar folders are per-client view state (localStorage), so there is no snapshot field; it rings so a client reconnecting after the start still files it, and filing twice is idempotent.'
+  },
   'mockup:file-changed': {
     cls: 'replicated',
     ring: true,

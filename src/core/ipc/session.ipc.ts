@@ -132,6 +132,7 @@ import type { ProgressReporter } from '../../shared/remote-protocol'
 import { formatTicketTitle, linkedTicketId, shortenTicketLinks } from '../../shared/ticket-title'
 import {
   sendPrompt,
+  wakeHeld,
   getBlob,
   watchBackground,
   unwatchBackground,
@@ -522,7 +523,8 @@ export function registerSessionIpc(authDeps: AuthCommandDeps): SessionManager {
     xAgents: { message: (request) => crossEngineDispatcher.messageXAgent(request) },
     createSession: (args) => prepareAndCreateSession(manager, getHostWindow(), args),
     sendPrompt: (routingId, prompt, options) =>
-      sendPrompt(manager, routingId, prompt, undefined, options)
+      sendPrompt(manager, routingId, prompt, undefined, options),
+    wakeHeld: (routingId, beforeFlush) => wakeHeld(manager, routingId, beforeFlush)
   })
   // No turn-end notes: a session that was started from another reports nothing back
   // (session-notes.ts is dormant on purpose — nothing here enables it).
@@ -1316,13 +1318,13 @@ export function registerSessionIpc(authDeps: AuthCommandDeps): SessionManager {
     capability: 'chat',
     kind: 'command',
     sessionIdArg: 0,
-    handler: async (routingId: string, text: string, attachmentCount?: number) => {
+    handler: async (routingId: string, text: string, attachments?: AttachmentUpload[]) => {
       if (!cloudSessionImport.cloudIdFor(routingId)) return false
       // Watched BEFORE the send appends to the transcript, so the open chat shows
       // the message at once and the reply when the faster polling brings it in.
       const { projectKey, cwd } = cloudSessionImport.transcriptLocation()
       watchSession(routingId, routingId, projectKey, cwd)
-      return cloudSessionImport.sendMessage(routingId, text, attachmentCount)
+      return cloudSessionImport.sendMessage(routingId, text, attachments)
     }
   })
 

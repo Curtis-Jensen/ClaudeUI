@@ -118,9 +118,10 @@ function cappedBody(text: string): string {
  * throws for an item that cannot be delivered: it is held and the result says
  * why — or refused, when the target's inbox is full.
  *
- * A message never brings a closed session back: an idle target whose engine
- * process is gone holds it (`engine-exited`) until the user's next prompt, which
- * has already re-read the transcript before it respawns.
+ * A delivery never brings a closed session back by itself: an idle target whose
+ * engine process is gone holds it (`engine-exited`) until the user's next prompt,
+ * which has already re-read the transcript before it respawns, or until the
+ * session tools wake it ({@link flushHeldForWake}, ADR-104 §6).
  */
 export function deliver(
   manager: SessionManager,
@@ -334,6 +335,25 @@ export function flushHeldDispatchResults(
       respectCap: true,
       countStart: true
     })
+  })
+}
+
+/**
+ * Deliver everything held for a session another session has just woken (ADR-104 §6): the
+ * user's own prompt path without the prompt. The caller has already brought the session
+ * back (a reopen, or a respawn in place) and waited on its transcript seed; this waits on
+ * the totals seed as {@link flushHeldDispatchResults} does, then flushes the whole inbox.
+ * The turn it starts counts against the agent-turn budget, and a spent budget starts
+ * nothing. Returns whether a turn was started.
+ */
+export function flushHeldForWake(manager: SessionManager, routingId: string): Promise<boolean> {
+  return serialized(routingId, async () => {
+    try {
+      await manager.get(routingId)?.resumeSeedReady?.()
+    } catch (err) {
+      logger.warn(LOG, `resume seed for ${routingId} failed: ${errText(err)}`)
+    }
+    return flushNow(manager, routingId, { respectCap: true, countStart: true })
   })
 }
 

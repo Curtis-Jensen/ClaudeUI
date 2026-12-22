@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
+  carrySessionFolder,
   createProjectFolder,
   deleteProjectFolder,
+  fileSessionInFolderNamed,
   moveProjectToFolder,
   moveSessionToFolder,
   renameProjectFolder,
@@ -96,5 +98,52 @@ describe('project folders', () => {
     expect(read().folders[0]).toMatchObject({ emoji: '👨‍👩‍👧' })
     setProjectFolderEmoji(a, '  ')
     expect(read().folders[0]).not.toHaveProperty('emoji')
+  })
+})
+
+describe('filing a thread in a folder by name (session_start folder)', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    resetProjectFoldersForTests()
+  })
+
+  it('makes the folder in the given tab, with a leading emoji as its icon, and files the thread', () => {
+    const id = fileSessionInFolderNamed('s1', ' 🩹 Paper cuts ', 'code')
+    expect(read().folders).toEqual([
+      { id, name: 'Paper cuts', emoji: '🩹', open: true, mode: 'code' }
+    ])
+    expect(read().sessionAssignments).toEqual({ s1: id })
+  })
+
+  it('reuses the folder of that name in that tab: with or without the emoji, any case', () => {
+    const mine = createProjectFolder('paper cuts', 'code')!
+    expect(fileSessionInFolderNamed('s1', '🩹 Paper cuts', 'code')).toBe(mine)
+    expect(fileSessionInFolderNamed('s2', 'Paper Cuts', 'code')).toBe(mine)
+    const first = fileSessionInFolderNamed('s3', '🩹 Paper cuts', 'code')
+    expect(first).toBe(mine)
+    expect(read().folders).toHaveLength(1)
+    expect(read().sessionAssignments).toEqual({ s1: mine, s2: mine, s3: mine })
+  })
+
+  it('keeps each tab to its own folders', () => {
+    const chat = createProjectFolder('Paper cuts', 'chat')!
+    const code = fileSessionInFolderNamed('s1', 'Paper cuts', 'code')
+    expect(code).not.toBe(chat)
+    expect(read().folders.map((f) => f.mode)).toEqual(['chat', 'code'])
+  })
+
+  it('a name that is only an emoji is the folder name; a blank name files nothing', () => {
+    const id = fileSessionInFolderNamed('s1', '🩹', 'chat')
+    expect(read().folders).toEqual([{ id, name: '🩹', open: true, mode: 'chat' }])
+    expect(fileSessionInFolderNamed('s2', '   ', 'chat')).toBeNull()
+    expect(read().sessionAssignments).toEqual({ s1: id })
+  })
+
+  it('a re-keyed session keeps its folder', () => {
+    const id = fileSessionInFolderNamed('routing-1', 'Paper cuts', 'code')!
+    carrySessionFolder('routing-1', 'engine-1')
+    expect(read().sessionAssignments).toEqual({ 'engine-1': id })
+    carrySessionFolder('unknown', 'other')
+    expect(read().sessionAssignments).toEqual({ 'engine-1': id })
   })
 })

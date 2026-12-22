@@ -71,8 +71,9 @@ repository.
 ### 4. Groups of sequential work, not parent and child
 
 The session that starts or hands off to a new one stays alive and carries on; the new session works on its
-own and asks the user for anything it needs. Nothing flows back: no turn reports, no waking. (Reports and
-waking belong to a separate assistant-session feature; the code for them is kept but not wired.)
+own and asks the user for anything it needs. Nothing flows back: no turn reports. (Reports belong to a
+separate assistant-session feature; the code for them is kept but not wired.) 2026-12-17: a message may now
+wake a closed session the sender started or one in its group (§6, "Wake").
 
 The origin is recorded as a link (`started` | `handoff`, with a lifecycle `starting → live → ended | failed`)
 and drives a logical grouping of sequential work. A link is grouped or standalone: a hand-off is
@@ -83,6 +84,10 @@ head, and every grouped session sits one level under it in start order, with a "
 from" hint, so a long chain of hand-offs stays one tidy group. The originating session's transcript keeps a
 card for each session it started; hand-offs keep their "continued in → / continued from ←" markers.
 Sessions are addressed by short refs that survive the routing-id rekey; routing ids are never shown to models.
+2026-12-22: `session_start` takes an optional `folder` (a sidebar folder name, kept on a proposal's placement);
+the host emits `session:file-in-folder` and each client files the new session in its own folder of that name,
+made if missing, and lists a folder's threads that have an open PR and are not working first, earliest
+finished first.
 
 ### 5. Origin of every injected turn
 
@@ -110,7 +115,26 @@ ClaudeUI's gate is the approval surface, so the frame asserts the receiving sess
   out-of-folder proposal, or "Add to group"), and its members then read each other across those projects.
 - Turns started by other sessions are bounded (10 since the last user prompt); past that, and for idle,
   closed or out-of-budget targets, items wait in a persistent per-session inbox and are delivered at the
-  target's next turn. Messages never resume a closed session.
+  target's next turn. 2026-12-17: a `session_message` to a closed session (no session object, or its engine
+  exited) WAKES it — ClaudeUI reopens it on its transcript and the held inbox starts a turn, the user's
+  own prompt path without the prompt — when all of these hold, and is held as before otherwise:
+  - **Wake.** The setting "Wake closed sessions" is on (default on); the target is one the sender
+    started (grouped or not), the session that started the sender (a child reporting back wakes its
+    coordinator), or a member of the sender's same-work group — 2026-12-22: or any of those of a session
+    the sender continues through a chain of hand-offs, so a handed-off coordinator wakes the chats its
+    predecessor started; the target may be archived (2026-12-22: no longer refused; the wake unarchives
+    it so it shows in the sidebar again); the sender is not an X-Agent and was not itself
+    woken since its user last typed (`TurnOriginLedger.woken`, cleared only by a client prompt) —
+    2026-12-22: except that a woken session may wake the session that woke it once
+    (`TurnOriginLedger.replyTo`, a child reporting back to its coordinator), and a session woken by
+    that reply gets no reply right, so a chain is at most two hops; the sender has wakes left today (default 10 per sending session per local day, setting
+    0-50, counted from its own `session-tools:session_wake` audit rows); and the woken turn fits the
+    target's agent-turn budget. A cold target reopens in its last known mode if not above the sender's,
+    else the sender's own mode, with `createdBy: 'agent'` so no client follows it. The woken session
+    gets a live note "Woken by <sender>", the sender reads `woke (… wake N of CAP today)`, and a
+    message to a closed session in scope no longer asks (it is held, or wakes no higher than the
+    sender's mode). A woken turn has taken in another session's text, so the start gate already keeps
+    it from starting sessions.
 - Only a session's root agent can act; subagents, dispatch targets, automations and side questions cannot (one exception: an X-Agent and its dispatching session message each other with `session_message`, [ADR-105](adr-105_background-dispatch.md) §4).
 - Every acting call is written to the audit log with the calling session as the actor.
 - Where the rules are enforced: the deny rules (root agent only, plan mode, the start gate, the caps) are

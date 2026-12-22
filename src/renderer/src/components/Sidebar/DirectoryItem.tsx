@@ -5,6 +5,7 @@ import { useContextMenu } from '../../hooks/useContextMenu'
 import { useSessionStore } from '../../stores/session-store'
 import { setProjectName, useProjectNames } from '../../lib/project-names'
 import { requestProjectEmoji, setProjectEmoji, useProjectEmojis } from '../../lib/project-emojis'
+import { EmojiPicker } from './EmojiPicker'
 import { setProjectPinned, usePinnedProjects } from '../../lib/pinned-projects'
 import {
   PROJECT_DRAG_TYPE,
@@ -132,6 +133,11 @@ export const DirectoryItem = memo(function DirectoryItem({
   const [renaming, setRenaming] = useState(false)
   const [nameDraft, setNameDraft] = useState('')
   const renameDoneRef = useRef(false)
+  // The emoji grid opens inside the menu and folds away again whenever the menu closes.
+  const [pickingEmoji, setPickingEmoji] = useState(false)
+  useEffect(() => {
+    if (!menu.isOpen) setPickingEmoji(false)
+  }, [menu.isOpen])
 
   // Groups (slices 1b and 5): sessions grouped with the one they were started or
   // handed off from sit one level under that group's head, in start order.
@@ -477,6 +483,23 @@ export const DirectoryItem = memo(function DirectoryItem({
           </button>
           <button
             role="menuitem"
+            data-testid="DirectoryItem.setEmoji"
+            onClick={() => setPickingEmoji((v) => !v)}
+            className="w-full text-left px-3 py-1.5 text-[12px] text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors cursor-default"
+          >
+            {emoji ? 'Change emoji...' : 'Add emoji...'}
+          </button>
+          {pickingEmoji && (
+            <EmojiPicker
+              testIdPrefix="DirectoryItem"
+              onPick={(e) => {
+                menu.close()
+                setProjectEmoji(nameKey, e)
+              }}
+            />
+          )}
+          <button
+            role="menuitem"
             data-testid="DirectoryItem.newEmoji"
             onClick={() => {
               menu.close()
@@ -484,7 +507,7 @@ export const DirectoryItem = memo(function DirectoryItem({
             }}
             className="w-full text-left px-3 py-1.5 text-[12px] text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors cursor-default"
           >
-            {emoji ? 'New emoji' : 'Pick an emoji'}
+            {emoji ? 'Suggest a new emoji' : 'Suggest an emoji'}
           </button>
           {emoji && (
             <button

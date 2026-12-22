@@ -6,6 +6,7 @@ import type {
   DevServerControlAction,
   DevServerControlStatus,
   DevServerStatus,
+  LinkRequest,
   LoadSessionHistoryOptions,
   PermissionSuggestion,
   ProxySettings,
@@ -358,8 +359,11 @@ const api: ClaudeAPI = {
     ipcRenderer.invoke('session:watch-session', routingId, sessionId, projectKey, cwd),
   unwatchSession: (routingId: string) => ipcRenderer.invoke('session:unwatch-session', routingId),
   /** Send into an imported phone chat's cloud session; false when the chat is not one. */
-  sendCloudMessage: (routingId: string, text: string, attachmentCount?: number): Promise<boolean> =>
-    ipcRenderer.invoke('session:cloud-send', routingId, text, attachmentCount),
+  sendCloudMessage: (
+    routingId: string,
+    text: string,
+    attachments?: AttachmentUpload[]
+  ): Promise<boolean> => ipcRenderer.invoke('session:cloud-send', routingId, text, attachments),
   /** Move a chat to the phone (handoff note + new cloud chat). */
   sendToPhone: (title: string, conversationText: string) =>
     ipcRenderer.invoke('session:send-to-phone', title, conversationText),
@@ -823,6 +827,7 @@ const api: ClaudeAPI = {
   controlDevServer: (action: DevServerControlAction) =>
     unwrap<DevServerControlStatus | null>('dev-server:control', action),
   getVideoEditStatus: () => unwrap<VideoEditStatus | null>('video-edit:status'),
+  takeLinkRequests: () => unwrap<LinkRequest[]>('link-inbox:take'),
 
   // Mockup preview
   readMockupHtml: (cwd: string, directory: string) => unwrap('mockup:read-html', cwd, directory),

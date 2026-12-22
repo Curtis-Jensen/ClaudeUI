@@ -2791,7 +2791,8 @@ describe('remote surface parity (phase 1 port)', () => {
         'video-edit:status',
         'dev-server:status',
         'dev-server:control-status',
-        'dev-server:control'
+        'dev-server:control',
+        'link-inbox:take'
       ].sort()
     )
   })

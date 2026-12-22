@@ -134,6 +134,7 @@ import { readUsagePace, recordUsagePace } from '../services/usage-pace'
 import { getDevServerStatus } from '../services/dev-server-watch'
 import { controlDevServer, getDevServerControlStatus } from '../services/dev-server-control'
 import { getVideoEditStatus } from '../services/video-edit-watch'
+import { takeLinkRequests } from '../services/link-inbox'
 import { usageFetcher } from '../services/usage-fetcher'
 import { socks5Connect } from '../services/socks-bridge'
 import { assertSafeIdSegment } from '../services/path-containment'
@@ -1030,6 +1031,13 @@ export function configCommands(
       capability: 'config',
       kind: 'query',
       handler: safeHandler(async () => getVideoEditStatus())
+    },
+    // claudeui:// links waiting to open as new threads (the desktop sidebar polls it).
+    {
+      channel: 'link-inbox:take',
+      capability: 'config',
+      kind: 'command',
+      handler: safeHandler(async () => takeLinkRequests())
     }
   ]
 }

@@ -2209,7 +2209,11 @@ interface SessionAPI {
    * Send into the cloud session an imported phone chat came from (no local engine
    * spawns). Resolves false when `routingId` is not such a chat.
    */
-  sendCloudMessage(routingId: string, text: string, attachmentCount?: number): Promise<boolean>
+  sendCloudMessage(
+    routingId: string,
+    text: string,
+    attachments?: AttachmentUpload[]
+  ): Promise<boolean>
   /**
    * Move a chat to the phone: a handoff note from `conversationText` is pushed to
    * the phone-chats repo and a new cloud chat that reads it is started.
@@ -2860,6 +2864,8 @@ interface AccountAPI {
   controlDevServer(action: DevServerControlAction): Promise<DevServerControlStatus | null>
   /** The current vedit video edit, or null when none is running or just finished. */
   getVideoEditStatus(): Promise<VideoEditStatus | null>
+  /** The claudeui:// links clicked since the last call; each is returned once. */
+  takeLinkRequests(): Promise<LinkRequest[]>
   /**
    * Every account's limits, across vendors (ADR-071 §6).
    *
@@ -4452,6 +4458,14 @@ export interface ArtifactGalleryItem {
   exists: boolean
   /** A guess from the page's code and words; games get their own section. */
   isGame: boolean
+}
+
+/** A claudeui://new link waiting to open as a new thread (core/services/link-inbox.ts). */
+export interface LinkRequest {
+  /** Put in the new thread's composer, not sent. */
+  prompt: string
+  /** An existing folder for the thread, or null to use the usual default. */
+  cwd: string | null
 }
 
 /** A video edit run through vedit (core/services/video-edit-watch.ts). */
