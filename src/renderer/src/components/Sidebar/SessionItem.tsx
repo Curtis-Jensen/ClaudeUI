@@ -62,7 +62,8 @@ export const SessionItem = memo(function SessionItem({
   onToggleMembers,
   selecting = false,
   selected = false,
-  onToggleSelected
+  onToggleSelected,
+  repoTag
 }: {
   info: SessionInfo
   active: boolean
@@ -101,6 +102,8 @@ export const SessionItem = memo(function SessionItem({
   selecting?: boolean
   selected?: boolean
   onToggleSelected?: () => void
+  /** The repo the thread runs in, shown after its title (By project view). */
+  repoTag?: string
 }): React.JSX.Element {
   // The chat's color, the one its face, window border and background use: its own, unless the
   // person changed it. Only this row's change redraws this row.
@@ -364,7 +367,16 @@ export const SessionItem = memo(function SessionItem({
             }
           >
             {info.title}
-            {originHint && (
+            {repoTag && !phoneHint && (
+              <span
+                data-testid="SessionItem.repoTag"
+                className="ml-1.5 shrink-0 rounded px-1 text-[10px] leading-[14px] text-text-muted bg-bg-hover"
+              >
+                {repoTag}
+              </span>
+            )}
+            {/* In a project the thread's family is the project itself, so the tag replaces the hint. */}
+            {originHint && !(repoTag && !phoneHint) && (
               <span
                 data-testid={phoneHint ? 'SessionItem.phoneHint' : 'SessionItem.originHint'}
                 data-grouped={grouped}

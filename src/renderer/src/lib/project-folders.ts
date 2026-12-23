@@ -29,6 +29,8 @@ export interface ProjectFolder {
   open: boolean
   /** The sidebar tab the folder lives in; folders saved before the Code tab had any are Chat folders. */
   mode: FolderMode
+  /** Finished work: the By project view folds it into the Done list at the bottom. */
+  done?: boolean
 }
 
 export type FolderMode = 'chat' | 'code'
@@ -80,7 +82,8 @@ function load(): ProjectFolders {
             name: f.name,
             ...(emoji ? { emoji } : {}),
             open: f.open === true,
-            mode: f.mode === 'code' ? 'code' : 'chat'
+            mode: f.mode === 'code' ? 'code' : 'chat',
+            ...(f.done === true ? { done: true } : {})
           })
         }
       }
@@ -153,6 +156,18 @@ export function deleteProjectFolder(id: string): void {
     folders: state.folders.filter((f) => f.id !== id),
     assignments: without(state.assignments),
     sessionAssignments: without(state.sessionAssignments)
+  })
+}
+
+/** Mark a folder's work finished (it folds away into Done), or bring it back. */
+export function setProjectFolderDone(id: string, done: boolean): void {
+  commit({
+    ...state,
+    folders: state.folders.map((f) => {
+      if (f.id !== id) return f
+      const { done: _old, ...rest } = f
+      return done ? { ...rest, done: true, open: false } : rest
+    })
   })
 }
 

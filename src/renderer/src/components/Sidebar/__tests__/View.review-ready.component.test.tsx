@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { DirectoryGroup, SessionInfo } from '../../../../../shared/types'
 
 vi.mock('../SettingsPanel', () => ({ SettingsPanel: () => null }))
@@ -7,8 +7,13 @@ vi.mock('../SettingsPanel', () => ({ SettingsPanel: () => null }))
 vi.mock('../ReviewReadyWatcher', () => ({ ReviewReadyWatcher: () => null }))
 
 import { SidebarView, type SidebarViewProps } from '../View'
-import { fileSessionInFolderNamed, resetProjectFoldersForTests } from '../../../lib/project-folders'
+import {
+  fileSessionInFolderNamed,
+  resetProjectFoldersForTests,
+  setProjectFolderDone
+} from '../../../lib/project-folders'
 import { useOpenPrSessions } from '../../../lib/review-ready'
+import { setSidebarGrouping } from '../../../lib/sidebar-grouping'
 import { EMPTY_SESSION_STATE, useSessionStore } from '../../../stores/session-store'
 
 const thread = (sessionId: string, cwd: string, lastActivityAt: number): SessionInfo => ({
@@ -34,7 +39,7 @@ const repoB: DirectoryGroup = {
   sessions: [thread('b-new', '/repos/b', 250), thread('b-early', '/repos/b', 100)]
 }
 
-function renderView(): void {
+function renderView(dirs: DirectoryGroup[] = [repoA, repoB]): void {
   const noop = (): void => {}
   const props = {
     platform: 'darwin',
@@ -48,7 +53,7 @@ function renderView(): void {
     pinnedSessions: [],
     watchingSessions: [],
     recentSessions: [],
-    augmentedDirs: [repoA, repoB],
+    augmentedDirs: dirs,
     hiddenSessionSet: new Set(),
     hiddenProjectSet: new Set(),
     hasHiddenProjects: false,
@@ -103,12 +108,88 @@ beforeEach(() => {
   localStorage.clear()
   resetProjectFoldersForTests()
   useOpenPrSessions.setState({ ids: {} })
+  setSidebarGrouping('repo')
   for (const id of ['a-busy', 'a-late', 'b-new', 'b-early']) {
     fileSessionInFolderNamed(id, '🩹 Paper cuts', 'code')
   }
 })
 
 afterEach(cleanup)
+
+describe('a project lists review-ready threads first (By project view)', () => {
+  beforeEach(() => setSidebarGrouping('project'))
+
+  it('is one list across repos, newest first, while nothing is ready', () => {
+    renderView()
+    expect(folderRows()).toEqual(['a-busy', 'b-new', 'a-late', 'b-early'])
+  })
+
+  it('ready threads come first, earliest finished first, whatever repo they are in', () => {
+    useOpenPrSessions.setState({ ids: { 'a-late': true, 'b-early': true } })
+    renderView()
+    expect(folderRows()).toEqual(['b-early', 'a-late', 'a-busy', 'b-new'])
+  })
+
+  it('tags each row with its repo, and the heading toggle switches back to repos', () => {
+    renderView()
+    const tags = within(screen.getByTestId('ProjectFolder'))
+      .getAllByTestId('SessionItem.repoTag')
+      .map((t) => t.textContent)
+    expect(tags).toEqual(['a', 'b', 'a', 'b'])
+    expect(screen.getByTestId('Sidebar.listHeading').textContent).toBe('Projects')
+    fireEvent.click(screen.getByTestId('Sidebar.groupingToggle'))
+    expect(screen.getByTestId('Sidebar.listHeading').textContent).toBe('Repos')
+    expect(screen.queryAllByTestId('SessionItem.repoTag')).toEqual([])
+  })
+
+  it('a done project folds into the Done list at the bottom', () => {
+    const [{ id }] = JSON.parse(localStorage.getItem('sidebar.projectFolders')!).folders
+    setProjectFolderDone(id, true)
+    renderView()
+    expect(screen.queryByTestId('ProjectFolder')).toBeNull()
+    fireEvent.click(screen.getByTestId('Sidebar.doneToggle'))
+    expect(screen.getByTestId('Sidebar.doneToggle').textContent).toContain('Done (1)')
+    expect(screen.getByTestId('ProjectFolder').getAttribute('data-id')).toBe(id)
+  })
+
+  it('a thread that started others becomes a project named after it', () => {
+    localStorage.clear()
+    resetProjectFoldersForTests()
+    useSessionStore.setState({
+      sessionRefs: { 'a-busy': 's-aaaaaa', 'b-new': 's-bbbbbb' },
+      sessionLinks: {
+        's-bbbbbb': {
+          originRef: 's-aaaaaa',
+          kind: 'started',
+          state: 'live',
+          createdBy: 'agent',
+          grouped: false,
+          createdAt: 1
+        }
+      }
+    })
+    // Only recent families become projects on their own.
+    const now = Date.now()
+    const fresh = (group: DirectoryGroup): DirectoryGroup => ({
+      ...group,
+      sessions: group.sessions.map((s) => ({ ...s, lastActivityAt: now - 1000 + s.lastActivityAt }))
+    })
+    try {
+      renderView([fresh(repoA), fresh(repoB)])
+      const project = screen.getByTestId('ProjectFolder')
+      expect(project.textContent).toContain('a-busy')
+      expect(
+        within(project)
+          .getAllByTestId('SessionItem')
+          .map((row) => row.getAttribute('data-id'))
+      ).toEqual(['a-busy', 'b-new'])
+      // The rest stay in their repos.
+      expect(screen.getByTestId('Sidebar.otherThreads')).toBeTruthy()
+    } finally {
+      useSessionStore.setState({ sessionRefs: {}, sessionLinks: {} })
+    }
+  })
+})
 
 describe('a folder lists review-ready threads first', () => {
   it('keeps the listing order while nothing is ready', () => {

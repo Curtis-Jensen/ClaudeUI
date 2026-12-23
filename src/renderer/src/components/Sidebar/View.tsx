@@ -12,14 +12,21 @@ import { WorktreeCleanupModal } from '../WorktreeCleanupModal'
 import { NavItem, SafeSvgIcon } from './NavItem'
 import { DirectoryItem } from './DirectoryItem'
 import { NewFolderButton, ProjectFolderRow } from './ProjectFolderRow'
+import { useEffect, useMemo, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import {
   PROJECT_DRAG_TYPE,
   SESSION_DRAG_TYPE,
+  fileSessionInFolderNamed,
   moveProjectToFolder,
   moveSessionToFolder,
   useProjectFolders
 } from '../../lib/project-folders'
-import { orderFolderGroups, useReviewReadyIds } from '../../lib/review-ready'
+import { folderModeFor } from '../../lib/folder-filing'
+import { autoProjectRoots, buildProjectView, type ProjectGroup } from '../../lib/project-view'
+import { setSidebarGrouping, useSidebarGrouping } from '../../lib/sidebar-grouping'
+import { useSessionStore } from '../../stores/session-store'
+import { orderFolderGroups, orderReadyFirst, useReviewReadyIds } from '../../lib/review-ready'
 import { ReviewReadyWatcher } from './ReviewReadyWatcher'
 import { usePinnedProjects } from '../../lib/pinned-projects'
 import { useContextMenu } from '../../hooks/useContextMenu'
@@ -64,6 +71,8 @@ export interface SidebarViewProps {
   pinnedSessions: SessionInfo[]
   watchingSessions: SessionInfo[]
   augmentedDirs: DirectoryGroup[]
+  /** Both tabs' repos, for the By project view (a project's threads can sit in either); defaults to `augmentedDirs`. */
+  allTabDirs?: DirectoryGroup[]
   hiddenSessionSet: Set<string>
   hiddenProjectSet: Set<string>
   /** Some project is hidden whole: the Projects header menu offers to list them. */
@@ -136,6 +145,9 @@ export interface SidebarViewProps {
 
 const NO_SELECTION: ReadonlySet<string> = new Set()
 
+/** How recent a coordinator's family must be to become a project on its own. */
+const AUTO_PROJECT_WINDOW_MS = 14 * 24 * 60 * 60 * 1000
+
 export function SidebarView(props: SidebarViewProps): React.JSX.Element {
   const {
     style,
@@ -148,6 +160,7 @@ export function SidebarView(props: SidebarViewProps): React.JSX.Element {
     pinnedSessions,
     watchingSessions,
     augmentedDirs,
+    allTabDirs = augmentedDirs,
     hiddenSessionSet,
     hiddenProjectSet,
     hasHiddenProjects,
@@ -209,6 +222,66 @@ export function SidebarView(props: SidebarViewProps): React.JSX.Element {
   const pinnedProjects = usePinnedProjects()
   const chatDir = useProfile((s) => s.chatDir)
   const headerMenu = useContextMenu()
+  // By project: threads listed under the work they belong to, across repos and both tabs.
+  // The kid profile (no tab, no folders) keeps the plain repo list.
+  const grouping = useSidebarGrouping()
+  const byProject = grouping === 'project' && !!appMode
+  const links = useSessionStore(
+    useShallow((s) => ({ sessionLinks: s.sessionLinks, sessionRefs: s.sessionRefs }))
+  )
+  const [doneOpen, setDoneOpen] = useState(false)
+  // A thread that starts other threads becomes a project, named after it, so a coordinator's
+  // work gathers in one place without filing anything by hand. Only families active in the
+  // last two weeks: older work stays in the repo list. Runs until every such family is filed.
+  useEffect(() => {
+    if (!byProject) return
+    const since = Date.now() - AUTO_PROJECT_WINDOW_MS
+    for (const root of autoProjectRoots(allTabDirs, projectFolders, links, since)) {
+      if (root.joinFolderId) moveSessionToFolder(root.sessionId, root.joinFolderId)
+      else
+        fileSessionInFolderNamed(
+          root.sessionId,
+          root.title || 'Project',
+          folderModeFor(root.cwd, chatDir)
+        )
+    }
+  }, [byProject, allTabDirs, projectFolders, links, chatDir])
+  // Pinned or revealed repos, and the toggle for showing hidden ones, apply in both views.
+  const isVisibleGroup = (group: DirectoryGroup): boolean => {
+    const key = group.projectKey || group.cwd
+    const kept = showHiddenProjects || pinnedProjects.has(key) || revealedHidden.has(key)
+    // A folder whose chats are all hidden has nothing to show, so it goes too.
+    return (
+      kept ||
+      (!hiddenProjectSet.has(group.projectKey) &&
+        group.sessions.some((s) => !hiddenSessionSet.has(s.sessionId)))
+    )
+  }
+  const projectView = useMemo(
+    () =>
+      byProject
+        ? buildProjectView(
+            allTabDirs.filter(isVisibleGroup),
+            augmentedDirs.filter(isVisibleGroup),
+            projectFolders,
+            links
+          )
+        : null,
+    // isVisibleGroup reads only the props and stores listed here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      byProject,
+      allTabDirs,
+      augmentedDirs,
+      projectFolders,
+      links,
+      showHiddenProjects,
+      pinnedProjects,
+      revealedHidden,
+      hiddenProjectSet,
+      hiddenSessionSet
+    ]
+  )
 
   return (
     <div
@@ -391,12 +464,31 @@ export function SidebarView(props: SidebarViewProps): React.JSX.Element {
               className="flex items-center justify-between pr-1"
               onContextMenu={hasHiddenProjects ? headerMenu.open : undefined}
             >
-              <span className="text-[10px] font-semibold text-text-muted uppercase tracking-[0.08em]">
-                Projects
+              <span
+                data-testid="Sidebar.listHeading"
+                className="text-[10px] font-semibold text-text-muted uppercase tracking-[0.08em]"
+              >
+                {appMode && !byProject ? 'Repos' : 'Projects'}
               </span>
               {
                 <div className="flex items-center gap-2">
-                  {appMode && <NewFolderButton mode={appMode} />}
+                  {appMode && (
+                    <button
+                      type="button"
+                      data-testid="Sidebar.groupingToggle"
+                      data-grouping={grouping}
+                      onClick={() => setSidebarGrouping(byProject ? 'repo' : 'project')}
+                      className="text-[10px] text-text-muted hover:text-text-primary transition-colors cursor-default"
+                      title={
+                        byProject
+                          ? 'List threads by the repo they run in'
+                          : 'List threads by the project they belong to'
+                      }
+                    >
+                      {byProject ? 'By repo' : 'By project'}
+                    </button>
+                  )}
+                  {appMode && <NewFolderButton mode={appMode} asProject={byProject} />}
                   {hasHiddenProjects && (
                     <button
                       type="button"
@@ -528,22 +620,7 @@ export function SidebarView(props: SidebarViewProps): React.JSX.Element {
             >
               {(() => {
                 // A pinned project always stays, even hidden or with every chat hidden.
-                const visibleGroups = augmentedDirs
-                  .filter(
-                    (group) =>
-                      showHiddenProjects ||
-                      pinnedProjects.has(group.projectKey || group.cwd) ||
-                      revealedHidden.has(group.projectKey || group.cwd) ||
-                      !hiddenProjectSet.has(group.projectKey)
-                  )
-                  // A folder whose chats are all hidden has nothing to show, so it goes too.
-                  .filter(
-                    (group) =>
-                      showHiddenProjects ||
-                      pinnedProjects.has(group.projectKey || group.cwd) ||
-                      revealedHidden.has(group.projectKey || group.cwd) ||
-                      group.sessions.some((s) => !hiddenSessionSet.has(s.sessionId))
-                  )
+                const visibleGroups = augmentedDirs.filter(isVisibleGroup)
                 // Each tab keeps its own folders; with no tab (kid profile) there are none.
                 const inChat = appMode === 'chat'
                 const tabFolders = appMode
@@ -551,7 +628,7 @@ export function SidebarView(props: SidebarViewProps): React.JSX.Element {
                   : []
                 const renderGroup = (
                   group: DirectoryGroup,
-                  opts?: { flat?: boolean; keySuffix?: string }
+                  opts?: { flat?: boolean; keySuffix?: string; repoTags?: boolean }
                 ): React.JSX.Element => {
                   const projectHidden = !!group.projectKey && hiddenProjectSet.has(group.projectKey)
                   return (
@@ -560,6 +637,7 @@ export function SidebarView(props: SidebarViewProps): React.JSX.Element {
                       group={group}
                       folders={!!appMode}
                       folderMode={appMode}
+                      repoTags={opts?.repoTags}
                       // Chat tab: loose chats list bare; a project folder inside the chat folder keeps its header.
                       flat={
                         opts?.flat ??
@@ -613,6 +691,75 @@ export function SidebarView(props: SidebarViewProps): React.JSX.Element {
                   )
                 }
                 if (!appMode) return <>{visibleGroups.map((group) => renderGroup(group))}</>
+
+                if (projectView) {
+                  // One flat list per project; each row carries its repo, and a coordinator's
+                  // grouped threads still sit under it.
+                  const renderProject = (project: ProjectGroup): React.JSX.Element => {
+                    // Review-ready threads go on top, as in a folder.
+                    const sessions = orderReadyFirst(project.sessions, reviewReady)
+                    return (
+                      <ProjectFolderRow
+                        key={project.folder.id}
+                        folder={project.folder}
+                        count={project.sessions.length}
+                        asProject
+                      >
+                        {renderGroup(
+                          {
+                            cwd: project.sessions[0]?.cwd ?? '',
+                            projectKey: '',
+                            folderName: project.folder.name,
+                            sessions
+                          },
+                          { flat: true, keySuffix: `@${project.folder.id}`, repoTags: true }
+                        )}
+                        {sessions.map((info) => (
+                          <ReviewReadyWatcher key={`ready:${info.sessionId}`} info={info} />
+                        ))}
+                      </ProjectFolderRow>
+                    )
+                  }
+                  return (
+                    <>
+                      {projectView.active.map(renderProject)}
+                      {projectView.loose.length > 0 && (
+                        <div
+                          data-testid="Sidebar.otherThreads"
+                          style={{ paddingLeft: 5, margin: '10px 0 3px' }}
+                          className="text-[10px] text-text-muted"
+                        >
+                          Not in a project
+                        </div>
+                      )}
+                      {projectView.loose.map((group) => renderGroup(group))}
+                      {projectView.done.length > 0 && (
+                        <>
+                          <button
+                            type="button"
+                            data-testid="Sidebar.doneToggle"
+                            aria-expanded={doneOpen}
+                            onClick={() => setDoneOpen((v) => !v)}
+                            style={{ paddingLeft: 5, margin: '10px 0 3px' }}
+                            className="flex items-center gap-1.5 text-[10px] text-text-muted hover:text-text-primary transition-colors cursor-default"
+                          >
+                            <svg
+                              width="8"
+                              height="8"
+                              viewBox="0 0 24 24"
+                              fill="currentColor"
+                              className={`transition-transform ${doneOpen ? 'rotate-90' : ''}`}
+                            >
+                              <path d="M8 5l8 7-8 7z" />
+                            </svg>
+                            Done ({projectView.done.length})
+                          </button>
+                          {doneOpen && projectView.done.map(renderProject)}
+                        </>
+                      )}
+                    </>
+                  )
+                }
 
                 const sessionFolder = (id: string): string | undefined =>
                   projectFolders.sessionAssignments[id]

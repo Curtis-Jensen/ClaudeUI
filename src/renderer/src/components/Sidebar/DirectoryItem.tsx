@@ -54,7 +54,8 @@ export const DirectoryItem = memo(function DirectoryItem({
   onToggleProject,
   flat = false,
   folders = false,
-  folderMode = 'chat'
+  folderMode = 'chat',
+  repoTags = false
 }: {
   group: DirectoryGroup
   expanded: boolean
@@ -102,6 +103,8 @@ export const DirectoryItem = memo(function DirectoryItem({
   folders?: boolean
   /** Which tab's folders the menu offers. */
   folderMode?: FolderMode
+  /** Each row names its own repo: a project's threads come from many (By project view). */
+  repoTags?: boolean
 }): React.JSX.Element {
   const menu = useContextMenu()
   const clickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -379,6 +382,11 @@ export const DirectoryItem = memo(function DirectoryItem({
                 selecting={selecting}
                 selected={!!selectedIds?.has(info.sessionId)}
                 onToggleSelected={() => onToggleSelected?.(info.sessionId)}
+                repoTag={
+                  repoTags
+                    ? (projectNames[info.projectKey] ?? info.cwd.split(/[\\/]/).pop()) || undefined
+                    : undefined
+                }
                 hidden={sessionHidden}
                 onHide={
                   !sessionHidden && onHideSession && info.projectKey

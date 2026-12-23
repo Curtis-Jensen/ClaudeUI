@@ -7,6 +7,7 @@ import {
   moveSessionToFolder,
   deleteProjectFolder,
   renameProjectFolder,
+  setProjectFolderDone,
   setProjectFolderEmoji,
   toggleProjectFolderOpen,
   type FolderMode,
@@ -16,7 +17,14 @@ import { useContextMenu } from '../../hooks/useContextMenu'
 import { EmojiPicker } from './EmojiPicker'
 
 /** "+ Folder" in the Projects header: swaps itself for a name box until Enter or Escape. */
-export function NewFolderButton({ mode }: { mode: FolderMode }): React.JSX.Element {
+export function NewFolderButton({
+  mode,
+  asProject = false
+}: {
+  mode: FolderMode
+  /** By project view: the folder made is a project. */
+  asProject?: boolean
+}): React.JSX.Element {
   const [naming, setNaming] = useState(false)
   const [draft, setDraft] = useState('')
 
@@ -38,7 +46,7 @@ export function NewFolderButton({ mode }: { mode: FolderMode }): React.JSX.Eleme
           else if (e.key === 'Escape') finish(false)
         }}
         onBlur={() => finish(true)}
-        placeholder="Folder name"
+        placeholder={asProject ? 'Project name' : 'Folder name'}
         className="w-24 bg-transparent border-b border-accent text-[10px] text-text-primary outline-none placeholder:text-text-muted/50"
       />
     )
@@ -49,9 +57,13 @@ export function NewFolderButton({ mode }: { mode: FolderMode }): React.JSX.Eleme
       data-testid="Sidebar.newFolder"
       onClick={() => setNaming(true)}
       className="text-[10px] text-text-muted hover:text-text-primary transition-colors cursor-default"
-      title="Make a folder to tuck projects into"
+      title={
+        asProject
+          ? 'Make a project, then drag threads into it'
+          : 'Make a folder to tuck projects into'
+      }
     >
-      + Folder
+      {asProject ? '+ Project' : '+ Folder'}
     </button>
   )
 }
@@ -60,10 +72,13 @@ export function NewFolderButton({ mode }: { mode: FolderMode }): React.JSX.Eleme
 export function ProjectFolderRow({
   folder,
   count,
+  asProject = false,
   children
 }: {
   folder: ProjectFolder
   count: number
+  /** By project view: the folder is a project, and its menu can mark it done. */
+  asProject?: boolean
   children: React.ReactNode
 }): React.JSX.Element {
   const menu = useContextMenu()
@@ -183,8 +198,21 @@ export function ProjectFolderRow({
               setRenaming(true)
             }}
           >
-            Rename folder...
+            {asProject ? 'Rename project...' : 'Rename folder...'}
           </button>
+          {asProject && (
+            <button
+              role="menuitem"
+              data-testid="ProjectFolder.toggleDone"
+              className={itemClass}
+              onClick={() => {
+                menu.close()
+                setProjectFolderDone(folder.id, !folder.done)
+              }}
+            >
+              {folder.done ? 'Not done yet' : 'Mark done'}
+            </button>
+          )}
           <button
             role="menuitem"
             data-testid="ProjectFolder.setEmoji"
@@ -225,7 +253,7 @@ export function ProjectFolderRow({
               deleteProjectFolder(folder.id)
             }}
           >
-            Delete folder (projects stay)
+            {asProject ? 'Delete project (threads stay)' : 'Delete folder (projects stay)'}
           </button>
         </div>
       )}

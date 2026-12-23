@@ -230,15 +230,23 @@ export function Sidebar({
   const appMode = useAppMode((s) => s.mode)
   const setAppMode = useAppMode((s) => s.setMode)
   const chatMode = profile === 'curtis' && !!chatDir && appMode === 'chat'
-  const inProfile = useCallback(
+  // Split in two because a project lists its threads from both tabs (By project view).
+  const inProfileAnyTab = useCallback(
     (cwd: string): boolean => {
       if (!sandboxDir) return profile === 'curtis'
       if (profile === 'kid') return isInsideOrEqual(sandboxDir, cwd)
-      if (isInsideOrEqual(sandboxDir, cwd)) return false
-      if (!chatDir) return true
-      return isInsideOrEqual(chatDir, cwd) === chatMode
+      return !isInsideOrEqual(sandboxDir, cwd)
     },
+    [profile, sandboxDir]
+  )
+  const inTab = useCallback(
+    (cwd: string): boolean =>
+      !sandboxDir || profile === 'kid' || !chatDir || isInsideOrEqual(chatDir, cwd) === chatMode,
     [profile, sandboxDir, chatDir, chatMode]
+  )
+  const inProfile = useCallback(
+    (cwd: string): boolean => inProfileAnyTab(cwd) && inTab(cwd),
+    [inProfileAnyTab, inTab]
   )
   const archivedIds = useArchivedChats((s) => s.ids)
   const showArchived = useArchivedChats((s) => s.show)
@@ -849,7 +857,8 @@ export function Sidebar({
     // opencode/pi row here until the next 30 s poll.
   }, [deleteTarget, deleteSessionAction, deleteProjectAction])
 
-  const augmentedDirs = useMemo(() => {
+  // Every tab's repos (the By project view's projects span both); `augmentedDirs` is this tab's.
+  const allTabDirs = useMemo(() => {
     // Build set of session IDs already on disk
     const dirSessionIds = new Set<string>()
     for (const group of directories) {
@@ -909,7 +918,7 @@ export function Sidebar({
       })
     }
     // Only this profile's projects: the kid's sandbox, or everything but it.
-    const profileResult = result.filter((group) => inProfile(group.cwd))
+    const profileResult = result.filter((group) => inProfileAnyTab(group.cwd))
     // Archived chats switched off: leave them out of each project (the project itself stays).
     const visibleResult =
       showArchived || archivedIds.size === 0
@@ -938,8 +947,12 @@ export function Sidebar({
     showArchived,
     archivedIds,
     isArchivedAway,
-    inProfile
+    inProfileAnyTab
   ])
+  const augmentedDirs = useMemo(
+    () => allTabDirs.filter((group) => inTab(group.cwd)),
+    [allTabDirs, inTab]
+  )
 
   // Anything hidden at all (a whole project, or even one chat): the Projects header's "Hidden"
   // button is how it all comes back at once.
@@ -1061,6 +1074,7 @@ export function Sidebar({
         pinnedSessions={pinnedSessions}
         watchingSessions={watchingSessions}
         augmentedDirs={augmentedDirs}
+        allTabDirs={allTabDirs}
         hiddenSessionSet={hiddenSessionSet}
         hiddenProjectSet={hiddenProjectSet}
         hasHiddenProjects={hasHiddenProjects}

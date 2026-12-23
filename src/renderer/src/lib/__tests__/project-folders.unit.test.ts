@@ -8,9 +8,12 @@ import {
   moveSessionToFolder,
   renameProjectFolder,
   resetProjectFoldersForTests,
+  setProjectFolderDone,
   setProjectFolderEmoji,
-  toggleProjectFolderOpen
+  toggleProjectFolderOpen,
+  useProjectFolders
 } from '../project-folders'
+import { renderHook } from '@testing-library/react'
 
 const KEY = 'sidebar.projectFolders'
 const read = (): {
@@ -145,5 +148,17 @@ describe('filing a thread in a folder by name (session_start folder)', () => {
     expect(read().sessionAssignments).toEqual({ 'engine-1': id })
     carrySessionFolder('unknown', 'other')
     expect(read().sessionAssignments).toEqual({ 'engine-1': id })
+  })
+
+  it('marks a folder done (folding it) and back, and the flag survives a reload', () => {
+    const id = createProjectFolder('Vibe Nimbus', 'code')!
+    setProjectFolderDone(id, true)
+    expect(read().folders).toEqual([
+      { id, name: 'Vibe Nimbus', open: false, mode: 'code', done: true }
+    ])
+    resetProjectFoldersForTests()
+    expect(renderHook(() => useProjectFolders()).result.current.folders[0].done).toBe(true)
+    setProjectFolderDone(id, false)
+    expect(read().folders).toEqual([{ id, name: 'Vibe Nimbus', open: false, mode: 'code' }])
   })
 })
