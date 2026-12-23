@@ -164,6 +164,25 @@ describe('coordinatorOf', () => {
     expect(coordinatorOf('coord', ids, family)).toBeNull()
     expect(coordinatorOf('lonely', ids, family)).toBeNull()
   })
+
+  it('a coordinator handed off stands as its newest listed link, the older ones folded under it', () => {
+    // master started api and web, then handed off to master2, which handed off to master3.
+    const chain = links({ api: 'master', web: 'master' }, [
+      'master',
+      'master2',
+      'master3',
+      'api',
+      'web'
+    ])
+    chain.sessionLinks['r-master2'] = { ...link('r-master'), kind: 'handoff' }
+    chain.sessionLinks['r-master3'] = { ...link('r-master2'), kind: 'handoff' }
+    // The original is not listed (archived): its threads still find the coordinator.
+    const listed = new Set(['master2', 'master3', 'api', 'web'])
+    expect(coordinatorOf('api', listed, chain)).toBe('master3')
+    expect(coordinatorOf('master2', listed, chain)).toBe('master3')
+    expect(coordinatorOf('master3', listed, chain)).toBeNull()
+    expect(coordinatorOf('api', new Set(['master', 'api']), chain)).toBe('master')
+  })
 })
 
 describe('nestUnderCoordinators', () => {

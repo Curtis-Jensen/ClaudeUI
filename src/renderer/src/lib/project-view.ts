@@ -184,8 +184,10 @@ function descendantsOf(
 }
 
 /**
- * The topmost session up `sessionId`'s start chain that is in `ids`, or null when no
- * session that started it (directly or further up) is.
+ * The thread `sessionId` is listed under: the latest thread in `ids` that the top of its
+ * start chain was handed off to (a hand-off chain is one coordinator, shown as its newest
+ * link even when the older ones are not listed), else the topmost session up its start
+ * chain that is in `ids`. Null when that is `sessionId` itself or nothing in `ids` qualifies.
  */
 export function coordinatorOf(
   sessionId: string,
@@ -193,14 +195,40 @@ export function coordinatorOf(
   links: LinkState
 ): string | null {
   let top: string | null = null
+  let root = sessionId
   const seen = new Set([sessionId])
   let at = originLinkOf(links, sessionId)?.originId ?? null
   while (at && !seen.has(at) && seen.size < MAX_CHAIN) {
     seen.add(at)
+    root = at
     if (ids.has(at)) top = at
     at = originLinkOf(links, at)?.originId ?? null
   }
-  return top
+  const head = latestHandoff(root, ids, links) ?? top
+  return head === sessionId ? null : head
+}
+
+/**
+ * The newest thread in `ids` reached from `rootId` through hand-offs only (`rootId` itself
+ * counts), or null when none of them is listed.
+ */
+function latestHandoff(rootId: string, ids: ReadonlySet<string>, links: LinkState): string | null {
+  let latest: string | null = ids.has(rootId) ? rootId : null
+  const seen = new Set([rootId])
+  let level = [rootId]
+  while (level.length > 0 && seen.size < MAX_CHAIN) {
+    const next: string[] = []
+    for (const id of level) {
+      for (const { link, childId } of startedLinksOf(links, id)) {
+        if (link.kind !== 'handoff' || !childId || seen.has(childId)) continue
+        seen.add(childId)
+        next.push(childId)
+        if (ids.has(childId)) latest = childId
+      }
+    }
+    level = next
+  }
+  return latest
 }
 
 /**
