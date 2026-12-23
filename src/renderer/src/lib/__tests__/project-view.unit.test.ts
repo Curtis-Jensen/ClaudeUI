@@ -3,7 +3,6 @@ import type { SessionLinkInfo } from '../../../../shared/session-links'
 import type { DirectoryGroup, SessionInfo } from '../../../../shared/types'
 import type { ProjectFolder, ProjectFolders } from '../project-folders'
 import {
-  autoProjectRoots,
   buildProjectView,
   coordinatorOf,
   nestUnderCoordinators,
@@ -79,18 +78,35 @@ describe('projectAssignments', () => {
     expect(Object.fromEntries(out)).toEqual({ coord: 'ms', front: 'ms', api: 'ms' })
   })
 
-  it('its own filing wins over its starter’s, and a filed repo files every thread in it', () => {
+  it('the nearest filing by hand wins, over its starter’s and over its filed repo', () => {
     const state = folders({
       folders: [folder('ms'), folder('other'), folder('apis')],
       sessionAssignments: { coord: 'ms', front: 'other' },
       assignments: { '-code-api': 'apis' }
     })
     const out = projectAssignments(dirs, state, family)
+    // api's repo is filed in "apis", but its starter was filed by hand: it follows the starter.
     expect(Object.fromEntries(out)).toEqual({
       coord: 'ms',
       front: 'other',
-      api: 'apis',
+      api: 'other',
       lonely: 'apis'
+    })
+  })
+
+  it('threads follow the coordinator their starter handed off to', () => {
+    // master started api, then handed off to master2, which the user filed.
+    const chain = links({ api: 'master' }, ['master', 'master2', 'api'])
+    chain.sessionLinks['r-master2'] = { ...link('r-master'), kind: 'handoff' }
+    const state = folders({
+      folders: [folder('ms'), folder('work')],
+      sessionAssignments: { master2: 'ms' },
+      assignments: { '-code-api': 'work' }
+    })
+    const listing = [repo('chat', [thread('master2', 'chat')]), repo('api', [thread('api', 'api')])]
+    expect(Object.fromEntries(projectAssignments(listing, state, chain))).toEqual({
+      master2: 'ms',
+      api: 'ms'
     })
   })
 
@@ -124,34 +140,6 @@ describe('buildProjectView', () => {
     const state = folders({ folders: [folder('ms')], sessionAssignments: { coord: 'ms' } })
     const view = buildProjectView(dirs, [...dirs, repo('pinned-empty', [])], state, family)
     expect(view.loose.map((g) => g.folderName)).toEqual(['api', 'pinned-empty'])
-  })
-})
-
-describe('autoProjectRoots', () => {
-  it('names a recent coordinator in no project, and leaves threads that started nothing alone', () => {
-    const roots = autoProjectRoots(dirs, folders({}), family, 0)
-    expect(roots).toEqual([
-      { sessionId: 'coord', title: 'Thread coord', cwd: '/code/chat', joinFolderId: null }
-    ])
-  })
-
-  it('skips a family with no activity since the window opened', () => {
-    expect(autoProjectRoots(dirs, folders({}), family, 10)).toEqual([])
-  })
-
-  it('joins the one project its threads were already filed in', () => {
-    const state = folders({
-      folders: [folder('bucket')],
-      sessionAssignments: { front: 'bucket', api: 'bucket' }
-    })
-    expect(autoProjectRoots(dirs, state, family, 0)).toEqual([
-      { sessionId: 'coord', title: 'Thread coord', cwd: '/code/chat', joinFolderId: 'bucket' }
-    ])
-  })
-
-  it('a coordinator already in a project is not offered again', () => {
-    const state = folders({ folders: [folder('ms')], sessionAssignments: { coord: 'ms' } })
-    expect(autoProjectRoots(dirs, state, family, 0)).toEqual([])
   })
 })
 

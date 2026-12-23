@@ -159,9 +159,14 @@ describe('a project lists review-ready threads first (By project view)', () => {
     expect(screen.getByTestId('ProjectFolder').getAttribute('data-id')).toBe(id)
   })
 
-  it('a thread that started others becomes a project named after it', () => {
+  it('filing a coordinator brings the threads it started, folded under it; nothing else becomes a project', () => {
     localStorage.clear()
     resetProjectFoldersForTests()
+    renderView()
+    // No project is made on its own, however threads are linked.
+    expect(screen.queryByTestId('ProjectFolder')).toBeNull()
+    cleanup()
+    fileSessionInFolderNamed('a-busy', 'Coordinated work', 'code')
     useSessionStore.setState({
       sessionRefs: { 'a-busy': 's-aaaaaa', 'b-new': 's-bbbbbb' },
       sessionLinks: {
@@ -175,14 +180,8 @@ describe('a project lists review-ready threads first (By project view)', () => {
         }
       }
     })
-    // Only recent families become projects on their own.
-    const now = Date.now()
-    const fresh = (group: DirectoryGroup): DirectoryGroup => ({
-      ...group,
-      sessions: group.sessions.map((s) => ({ ...s, lastActivityAt: now - 1000 + s.lastActivityAt }))
-    })
     try {
-      renderView([fresh(repoA), fresh(repoB)])
+      renderView()
       const project = screen.getByTestId('ProjectFolder')
       const rows = (): (string | null)[] =>
         within(project)

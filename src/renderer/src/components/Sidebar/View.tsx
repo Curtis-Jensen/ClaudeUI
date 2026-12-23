@@ -12,23 +12,17 @@ import { WorktreeCleanupModal } from '../WorktreeCleanupModal'
 import { NavItem, SafeSvgIcon } from './NavItem'
 import { DirectoryItem } from './DirectoryItem'
 import { NewFolderButton, ProjectFolderRow } from './ProjectFolderRow'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import {
   PROJECT_DRAG_TYPE,
   SESSION_DRAG_TYPE,
-  fileSessionInFolderNamed,
   moveProjectToFolder,
   moveSessionToFolder,
   useProjectFolders
 } from '../../lib/project-folders'
 import { folderModeFor } from '../../lib/folder-filing'
-import {
-  autoProjectRoots,
-  buildProjectView,
-  hasCodeThread,
-  type ProjectGroup
-} from '../../lib/project-view'
+import { buildProjectView, hasCodeThread, type ProjectGroup } from '../../lib/project-view'
 import { setSidebarGrouping, useSidebarGrouping } from '../../lib/sidebar-grouping'
 import { useSessionStore } from '../../stores/session-store'
 import { orderFolderGroups, orderReadyFirst, useReviewReadyIds } from '../../lib/review-ready'
@@ -150,9 +144,6 @@ export interface SidebarViewProps {
 
 const NO_SELECTION: ReadonlySet<string> = new Set()
 
-/** How recent a coordinator's family must be to become a project on its own. */
-const AUTO_PROJECT_WINDOW_MS = 14 * 24 * 60 * 60 * 1000
-
 export function SidebarView(props: SidebarViewProps): React.JSX.Element {
   const {
     style,
@@ -235,22 +226,6 @@ export function SidebarView(props: SidebarViewProps): React.JSX.Element {
     useShallow((s) => ({ sessionLinks: s.sessionLinks, sessionRefs: s.sessionRefs }))
   )
   const [doneOpen, setDoneOpen] = useState(false)
-  // A thread that starts other threads becomes a project, named after it, so a coordinator's
-  // work gathers in one place without filing anything by hand. Only families active in the
-  // last two weeks: older work stays in the repo list. Runs until every such family is filed.
-  useEffect(() => {
-    if (!byProject) return
-    const since = Date.now() - AUTO_PROJECT_WINDOW_MS
-    for (const root of autoProjectRoots(allTabDirs, projectFolders, links, since)) {
-      if (root.joinFolderId) moveSessionToFolder(root.sessionId, root.joinFolderId)
-      else
-        fileSessionInFolderNamed(
-          root.sessionId,
-          root.title || 'Project',
-          folderModeFor(root.cwd, chatDir)
-        )
-    }
-  }, [byProject, allTabDirs, projectFolders, links, chatDir])
   // Pinned or revealed repos, and the toggle for showing hidden ones, apply in both views.
   const isVisibleGroup = (group: DirectoryGroup): boolean => {
     const key = group.projectKey || group.cwd

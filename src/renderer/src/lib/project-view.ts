@@ -2,9 +2,9 @@
  * The By project sidebar: every thread listed under the piece of work it belongs to,
  * whatever repo it runs in.
  *
- * A project is a sidebar folder (`project-folders.ts`), so filing, naming and emoji work
- * the same in both views. A thread belongs to the folder it was filed in, else the folder
- * its repo was filed in, else the project of the nearest session up its start chain: the
+ * A project is a sidebar folder (`project-folders.ts`) the user made, so filing, naming
+ * and emoji work the same in both views. A thread belongs to the folder it, or the nearest
+ * session up its start chain, was filed in, else the folder its repo was filed in: the
  * threads a coordinator starts join the coordinator's project without being filed one by
  * one. Everything here is a pure read over the listing, the folders and the replicated
  * session links.
@@ -50,25 +50,49 @@ export function projectAssignments(
   for (const group of dirs) {
     for (const info of group.sessions) repoOf.set(info.sessionId, repoKeyOf(info, group))
   }
-  const own = (id: string): string | undefined => {
-    const filed = folders.sessionAssignments[id]
-    if (filed && known.has(filed)) return filed
+  const valid = (folderId: string | undefined): string | undefined =>
+    folderId && known.has(folderId) ? folderId : undefined
+  // A thread filed by hand, or one its starter's hand-off is filed in (dragging the newest
+  // coordinator brings what the first one started).
+  const filed = (id: string): string | undefined => {
+    for (const member of withHandoffs(id, links)) {
+      const found = valid(folders.sessionAssignments[member])
+      if (found) return found
+    }
+    return undefined
+  }
+  const repoFiled = (id: string): string | undefined => {
     const repo = repoOf.get(id)
-    const repoFiled = repo ? folders.assignments[repo] : undefined
-    return repoFiled && known.has(repoFiled) ? repoFiled : undefined
+    return repo ? valid(folders.assignments[repo]) : undefined
   }
   const out = new Map<string, string>()
   for (const id of repoOf.keys()) {
-    const seen = new Set<string>()
-    let at: string | null = id
-    while (at && !seen.has(at) && seen.size < MAX_CHAIN) {
-      seen.add(at)
-      const found = own(at)
-      if (found) {
-        out.set(id, found)
-        break
-      }
-      at = originLinkOf(links, at)?.originId ?? null
+    // Up the start chain, a filing by hand wins over a filed repo: a coordinator's threads
+    // follow it even when their repos sit in a folder of their own.
+    const chain = startChain(id, links)
+    const found = chain.map(filed).find(Boolean) ?? chain.map(repoFiled).find(Boolean)
+    if (found) out.set(id, found)
+  }
+  return out
+}
+
+/** `sessionId`, then each session up its start chain. */
+function startChain(sessionId: string, links: LinkState): string[] {
+  const chain = [sessionId]
+  let at = originLinkOf(links, sessionId)?.originId ?? null
+  while (at && !chain.includes(at) && chain.length < MAX_CHAIN) {
+    chain.push(at)
+    at = originLinkOf(links, at)?.originId ?? null
+  }
+  return chain
+}
+
+/** `rootId` and every session it was handed off to, directly or further on, oldest first. */
+function withHandoffs(rootId: string, links: LinkState): string[] {
+  const out = [rootId]
+  for (let i = 0; i < out.length && out.length < MAX_CHAIN; i++) {
+    for (const { link, childId } of startedLinksOf(links, out[i])) {
+      if (link.kind === 'handoff' && childId && !out.includes(childId)) out.push(childId)
     }
   }
   return out
@@ -115,72 +139,6 @@ export function buildProjectView(
     done: groups.filter((g) => g.folder.done).sort(newestFirst),
     loose
   }
-}
-
-export interface AutoProject {
-  /** The coordinator: the thread that started the others. */
-  sessionId: string
-  title: string
-  cwd: string
-  /** The one project every one of its filed threads is already in, if they share one. */
-  joinFolderId: string | null
-}
-
-/**
- * Coordinators that should become projects: a thread in no project, started by no listed
- * thread, that has started at least one listed thread, with activity in the family since
- * `since`. Older families stay loose rather than filling the sidebar with old work.
- */
-export function autoProjectRoots(
-  allDirs: readonly DirectoryGroup[],
-  folders: ProjectFolders,
-  links: LinkState,
-  since: number
-): AutoProject[] {
-  const assigned = projectAssignments(allDirs, folders, links)
-  const listed = new Map<string, SessionInfo>()
-  for (const group of allDirs) for (const info of group.sessions) listed.set(info.sessionId, info)
-  const out: AutoProject[] = []
-  for (const info of listed.values()) {
-    if (assigned.has(info.sessionId)) continue
-    const originId = originLinkOf(links, info.sessionId)?.originId
-    if (originId && listed.has(originId)) continue
-    const family = descendantsOf(info.sessionId, links, listed)
-    if (family.length === 0) continue
-    const newest = Math.max(info.lastActivityAt, ...family.map((s) => s.lastActivityAt))
-    if (newest < since) continue
-    const filed = new Set(family.flatMap((s) => assigned.get(s.sessionId) ?? []))
-    const allFiled = family.every((s) => assigned.has(s.sessionId))
-    out.push({
-      sessionId: info.sessionId,
-      title: info.title,
-      cwd: info.cwd,
-      joinFolderId: allFiled && filed.size === 1 ? [...filed][0] : null
-    })
-  }
-  return out
-}
-
-/** Every listed thread started from `rootId`, directly or further down, each once. */
-function descendantsOf(
-  rootId: string,
-  links: LinkState,
-  listed: ReadonlyMap<string, SessionInfo>
-): SessionInfo[] {
-  const out: SessionInfo[] = []
-  const seen = new Set([rootId])
-  const queue = [rootId]
-  while (queue.length > 0 && seen.size < MAX_CHAIN * 4) {
-    const at = queue.shift()!
-    for (const { childId } of startedLinksOf(links, at)) {
-      if (!childId || seen.has(childId)) continue
-      seen.add(childId)
-      queue.push(childId)
-      const info = listed.get(childId)
-      if (info) out.push(info)
-    }
-  }
-  return out
 }
 
 /**
