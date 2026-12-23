@@ -20,6 +20,12 @@ import {
   toggleParentCollapsed,
   useCollapsedParents
 } from '../../lib/collapsed-parents'
+import { coordinatorOf, nestUnderCoordinators } from '../../lib/project-view'
+import {
+  openCoordinator,
+  toggleCoordinatorOpen,
+  useOpenCoordinators
+} from '../../lib/open-coordinators'
 
 export const DirectoryItem = memo(function DirectoryItem({
   group,
@@ -55,7 +61,8 @@ export const DirectoryItem = memo(function DirectoryItem({
   flat = false,
   folders = false,
   folderMode = 'chat',
-  repoTags = false
+  repoTags = false,
+  byCoordinator = false
 }: {
   group: DirectoryGroup
   expanded: boolean
@@ -105,6 +112,8 @@ export const DirectoryItem = memo(function DirectoryItem({
   folderMode?: FolderMode
   /** Each row names its own repo: a project's threads come from many (By project view). */
   repoTags?: boolean
+  /** Threads sit folded under the thread that started them, whether grouped or not (By project view). */
+  byCoordinator?: boolean
 }): React.JSX.Element {
   const menu = useContextMenu()
   const clickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -161,15 +170,39 @@ export const DirectoryItem = memo(function DirectoryItem({
   useEffect(() => {
     if (activeHead) expandParents([activeHead])
   }, [activeHead])
-  const rows = useMemo(
+  // By project: the same, for the coordinator the active thread is folded under.
+  const openCoordinators = useOpenCoordinators()
+  const activeCoordinator = useMemo(
     () =>
-      groupSessions(
-        group.sessions.filter((info) => showHidden || !hiddenSessionIds?.has(info.sessionId)),
-        { sessionLinks, sessionRefs },
-        collapsedParents
-      ),
-    [group.sessions, showHidden, hiddenSessionIds, sessionLinks, sessionRefs, collapsedParents]
+      byCoordinator && activeHere && activeSessionId
+        ? coordinatorOf(activeSessionId, new Set(group.sessions.map((s) => s.sessionId)), {
+            sessionLinks,
+            sessionRefs
+          })
+        : null,
+    [byCoordinator, activeHere, activeSessionId, group.sessions, sessionLinks, sessionRefs]
   )
+  useEffect(() => {
+    if (activeCoordinator) openCoordinator(activeCoordinator)
+  }, [activeCoordinator])
+  const rows = useMemo(() => {
+    const shown = group.sessions.filter(
+      (info) => showHidden || !hiddenSessionIds?.has(info.sessionId)
+    )
+    const links = { sessionLinks, sessionRefs }
+    return byCoordinator
+      ? nestUnderCoordinators(shown, links, openCoordinators)
+      : groupSessions(shown, links, collapsedParents)
+  }, [
+    group.sessions,
+    showHidden,
+    hiddenSessionIds,
+    sessionLinks,
+    sessionRefs,
+    collapsedParents,
+    byCoordinator,
+    openCoordinators
+  ])
 
   const handleClick = useCallback(() => {
     // Delay single-click to distinguish from double-click
@@ -360,7 +393,11 @@ export const DirectoryItem = memo(function DirectoryItem({
                 depth={depth}
                 memberCount={memberCount}
                 membersCollapsed={collapsed}
-                onToggleMembers={() => toggleParentCollapsed(info.sessionId)}
+                onToggleMembers={() =>
+                  byCoordinator
+                    ? toggleCoordinatorOpen(info.sessionId)
+                    : toggleParentCollapsed(info.sessionId)
+                }
                 draggable={folders}
                 onDragStart={
                   folders

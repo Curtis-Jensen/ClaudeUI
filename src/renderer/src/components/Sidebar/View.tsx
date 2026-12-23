@@ -23,7 +23,12 @@ import {
   useProjectFolders
 } from '../../lib/project-folders'
 import { folderModeFor } from '../../lib/folder-filing'
-import { autoProjectRoots, buildProjectView, type ProjectGroup } from '../../lib/project-view'
+import {
+  autoProjectRoots,
+  buildProjectView,
+  hasCodeThread,
+  type ProjectGroup
+} from '../../lib/project-view'
 import { setSidebarGrouping, useSidebarGrouping } from '../../lib/sidebar-grouping'
 import { useSessionStore } from '../../stores/session-store'
 import { orderFolderGroups, orderReadyFirst, useReviewReadyIds } from '../../lib/review-ready'
@@ -282,6 +287,25 @@ export function SidebarView(props: SidebarViewProps): React.JSX.Element {
       hiddenSessionSet
     ]
   )
+  // A project with a thread outside the chat folder is code work: it lists in the Code tab
+  // with every thread it has, its coordinator in the chat folder too. Chat-only projects
+  // stay in the Chat tab as the folders they always were.
+  const codeProjects = useMemo(() => {
+    const ids = new Set<string>()
+    const threads = new Set<string>()
+    if (!projectView) return { ids, threads }
+    const isChatCwd = (cwd: string): boolean => folderModeFor(cwd, chatDir) === 'chat'
+    for (const project of [...projectView.active, ...projectView.done]) {
+      const code =
+        project.sessions.length > 0
+          ? hasCodeThread(project.sessions, isChatCwd)
+          : project.folder.mode === 'code'
+      if (!code) continue
+      ids.add(project.folder.id)
+      for (const s of project.sessions) threads.add(s.sessionId)
+    }
+    return { ids, threads }
+  }, [projectView, chatDir])
 
   return (
     <div
@@ -468,11 +492,12 @@ export function SidebarView(props: SidebarViewProps): React.JSX.Element {
                 data-testid="Sidebar.listHeading"
                 className="text-[10px] font-semibold text-text-muted uppercase tracking-[0.08em]"
               >
-                {appMode && !byProject ? 'Repos' : 'Projects'}
+                {appMode === 'chat' ? 'Chats' : appMode && !byProject ? 'Repos' : 'Projects'}
               </span>
               {
                 <div className="flex items-center gap-2">
-                  {appMode && (
+                  {/* Projects are code work: the Chat tab lists the same either way. */}
+                  {appMode === 'code' && (
                     <button
                       type="button"
                       data-testid="Sidebar.groupingToggle"
@@ -488,7 +513,9 @@ export function SidebarView(props: SidebarViewProps): React.JSX.Element {
                       {byProject ? 'By repo' : 'By project'}
                     </button>
                   )}
-                  {appMode && <NewFolderButton mode={appMode} asProject={byProject} />}
+                  {appMode && (
+                    <NewFolderButton mode={appMode} asProject={byProject && appMode === 'code'} />
+                  )}
                   {hasHiddenProjects && (
                     <button
                       type="button"
@@ -620,15 +647,32 @@ export function SidebarView(props: SidebarViewProps): React.JSX.Element {
             >
               {(() => {
                 // A pinned project always stays, even hidden or with every chat hidden.
-                const visibleGroups = augmentedDirs.filter(isVisibleGroup)
+                // By project: a code project's threads (a coordinator in the chat folder too)
+                // list in the Code tab, so the Chat tab leaves them and their folder out.
+                const visibleGroups = augmentedDirs.filter(isVisibleGroup).flatMap((group) => {
+                  if (codeProjects.threads.size === 0) return [group]
+                  const sessions = group.sessions.filter(
+                    (info) => !codeProjects.threads.has(info.sessionId)
+                  )
+                  return sessions.length > 0 || group.sessions.length === 0
+                    ? [{ ...group, sessions }]
+                    : []
+                })
                 // Each tab keeps its own folders; with no tab (kid profile) there are none.
                 const inChat = appMode === 'chat'
                 const tabFolders = appMode
-                  ? projectFolders.folders.filter((folder) => folder.mode === appMode)
+                  ? projectFolders.folders.filter(
+                      (folder) => folder.mode === appMode && !codeProjects.ids.has(folder.id)
+                    )
                   : []
                 const renderGroup = (
                   group: DirectoryGroup,
-                  opts?: { flat?: boolean; keySuffix?: string; repoTags?: boolean }
+                  opts?: {
+                    flat?: boolean
+                    keySuffix?: string
+                    repoTags?: boolean
+                    byCoordinator?: boolean
+                  }
                 ): React.JSX.Element => {
                   const projectHidden = !!group.projectKey && hiddenProjectSet.has(group.projectKey)
                   return (
@@ -638,6 +682,7 @@ export function SidebarView(props: SidebarViewProps): React.JSX.Element {
                       folders={!!appMode}
                       folderMode={appMode}
                       repoTags={opts?.repoTags}
+                      byCoordinator={opts?.byCoordinator}
                       // Chat tab: loose chats list bare; a project folder inside the chat folder keeps its header.
                       flat={
                         opts?.flat ??
@@ -692,9 +737,11 @@ export function SidebarView(props: SidebarViewProps): React.JSX.Element {
                 }
                 if (!appMode) return <>{visibleGroups.map((group) => renderGroup(group))}</>
 
-                if (projectView) {
-                  // One flat list per project; each row carries its repo, and a coordinator's
-                  // grouped threads still sit under it.
+                if (projectView && appMode === 'code') {
+                  // Code tab, By project: the code projects, and each repo with threads in no
+                  // project as a project of its own, mixed by recent activity (pinned repos
+                  // first). In a project each row carries its repo, and the threads a
+                  // coordinator started sit folded under it.
                   const renderProject = (project: ProjectGroup): React.JSX.Element => {
                     // Review-ready threads go on top, as in a folder.
                     const sessions = orderReadyFirst(project.sessions, reviewReady)
@@ -712,7 +759,12 @@ export function SidebarView(props: SidebarViewProps): React.JSX.Element {
                             folderName: project.folder.name,
                             sessions
                           },
-                          { flat: true, keySuffix: `@${project.folder.id}`, repoTags: true }
+                          {
+                            flat: true,
+                            keySuffix: `@${project.folder.id}`,
+                            repoTags: true,
+                            byCoordinator: true
+                          }
                         )}
                         {sessions.map((info) => (
                           <ReviewReadyWatcher key={`ready:${info.sessionId}`} info={info} />
@@ -720,20 +772,29 @@ export function SidebarView(props: SidebarViewProps): React.JSX.Element {
                       </ProjectFolderRow>
                     )
                   }
+                  const isCode = (project: ProjectGroup): boolean =>
+                    codeProjects.ids.has(project.folder.id)
+                  const done = projectView.done.filter(isCode)
+                  const newestIn = (group: DirectoryGroup): number =>
+                    group.sessions.reduce((max, s) => Math.max(max, s.lastActivityAt), 0)
+                  const items = [
+                    ...projectView.active.filter(isCode).map((project) => ({
+                      key: project.folder.id,
+                      pinned: false,
+                      at: project.lastActivityAt,
+                      node: renderProject(project)
+                    })),
+                    ...projectView.loose.map((group) => ({
+                      key: group.projectKey || group.cwd,
+                      pinned: pinnedProjects.has(group.projectKey || group.cwd),
+                      at: newestIn(group),
+                      node: renderGroup(group)
+                    }))
+                  ].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at - a.at)
                   return (
                     <>
-                      {projectView.active.map(renderProject)}
-                      {projectView.loose.length > 0 && (
-                        <div
-                          data-testid="Sidebar.otherThreads"
-                          style={{ paddingLeft: 5, margin: '10px 0 3px' }}
-                          className="text-[10px] text-text-muted"
-                        >
-                          Not in a project
-                        </div>
-                      )}
-                      {projectView.loose.map((group) => renderGroup(group))}
-                      {projectView.done.length > 0 && (
+                      {items.map((item) => item.node)}
+                      {done.length > 0 && (
                         <>
                           <button
                             type="button"
@@ -752,9 +813,9 @@ export function SidebarView(props: SidebarViewProps): React.JSX.Element {
                             >
                               <path d="M8 5l8 7-8 7z" />
                             </svg>
-                            Done ({projectView.done.length})
+                            Done ({done.length})
                           </button>
-                          {doneOpen && projectView.done.map(renderProject)}
+                          {doneOpen && done.map(renderProject)}
                         </>
                       )}
                     </>

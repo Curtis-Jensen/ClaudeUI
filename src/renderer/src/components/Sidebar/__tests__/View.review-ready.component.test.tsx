@@ -14,6 +14,8 @@ import {
 } from '../../../lib/project-folders'
 import { useOpenPrSessions } from '../../../lib/review-ready'
 import { setSidebarGrouping } from '../../../lib/sidebar-grouping'
+import { resetOpenCoordinatorsForTests } from '../../../lib/open-coordinators'
+import { useProfile } from '../../../lib/profile'
 import { EMPTY_SESSION_STATE, useSessionStore } from '../../../stores/session-store'
 
 const thread = (sessionId: string, cwd: string, lastActivityAt: number): SessionInfo => ({
@@ -39,7 +41,10 @@ const repoB: DirectoryGroup = {
   sessions: [thread('b-new', '/repos/b', 250), thread('b-early', '/repos/b', 100)]
 }
 
-function renderView(dirs: DirectoryGroup[] = [repoA, repoB]): void {
+function renderView(
+  dirs: DirectoryGroup[] = [repoA, repoB],
+  extra: Partial<SidebarViewProps> = {}
+): void {
   const noop = (): void => {}
   const props = {
     platform: 'darwin',
@@ -94,7 +99,8 @@ function renderView(dirs: DirectoryGroup[] = [repoA, repoB]): void {
     onCancelDelete: noop,
     onWorktreeCleanupKeep: noop,
     onWorktreeCleanupRemove: noop,
-    onWorktreeCleanupCancel: noop
+    onWorktreeCleanupCancel: noop,
+    ...extra
   } as unknown as SidebarViewProps
   render(<SidebarView {...props} />)
 }
@@ -107,6 +113,7 @@ const folderRows = (): string[] =>
 beforeEach(() => {
   localStorage.clear()
   resetProjectFoldersForTests()
+  resetOpenCoordinatorsForTests()
   useOpenPrSessions.setState({ ids: {} })
   setSidebarGrouping('repo')
   for (const id of ['a-busy', 'a-late', 'b-new', 'b-early']) {
@@ -177,15 +184,69 @@ describe('a project lists review-ready threads first (By project view)', () => {
     try {
       renderView([fresh(repoA), fresh(repoB)])
       const project = screen.getByTestId('ProjectFolder')
-      expect(project.textContent).toContain('a-busy')
+      const rows = (): (string | null)[] =>
+        within(project)
+          .getAllByTestId('SessionItem')
+          .map((row) => row.getAttribute('data-id'))
+      // Only the coordinator shows; the thread it started is folded under it.
+      expect(rows()).toEqual(['a-busy'])
+      fireEvent.click(within(project).getByTestId('SessionItem.toggleMembers'))
+      expect(rows()).toEqual(['a-busy', 'b-new'])
+      // The rest stay in their repos, each listed like a project of its own.
+      expect(screen.getAllByTestId('DirectoryItem').map((d) => d.getAttribute('data-id'))).toEqual(
+        expect.arrayContaining(['-repos-a', '-repos-b'])
+      )
+      expect(screen.queryByText('Not in a project')).toBeNull()
+    } finally {
+      useSessionStore.setState({ sessionRefs: {}, sessionLinks: {} })
+    }
+  })
+
+  it('a code project’s coordinator in the chat folder lists in Code, and the Chat tab keeps only chats', () => {
+    localStorage.clear()
+    resetProjectFoldersForTests()
+    useProfile.setState({ chatDir: '/chat' })
+    const chats: DirectoryGroup = {
+      cwd: '/chat',
+      projectKey: '-chat',
+      folderName: 'chat',
+      sessions: [thread('coord', '/chat', 400), thread('just-chat', '/chat', 350)]
+    }
+    useSessionStore.setState({
+      sessionRefs: { coord: 's-cccccc', 'a-busy': 's-aaaaaa' },
+      sessionLinks: {
+        's-aaaaaa': {
+          originRef: 's-cccccc',
+          kind: 'started',
+          state: 'live',
+          createdBy: 'agent',
+          grouped: false,
+          createdAt: 1
+        }
+      }
+    })
+    fileSessionInFolderNamed('coord', 'Multi-select', 'chat')
+    const all = [chats, repoA, repoB]
+    try {
+      renderView([chats], { appMode: 'chat', allTabDirs: all })
+      expect(screen.getByTestId('Sidebar.listHeading').textContent).toBe('Chats')
+      expect(screen.queryByTestId('Sidebar.groupingToggle')).toBeNull()
+      expect(screen.queryByTestId('ProjectFolder')).toBeNull()
+      expect(
+        screen.getAllByTestId('SessionItem').map((row) => row.getAttribute('data-id'))
+      ).toEqual(['just-chat'])
+      cleanup()
+
+      renderView([repoA, repoB], { appMode: 'code', allTabDirs: all })
+      const project = screen.getByTestId('ProjectFolder')
       expect(
         within(project)
           .getAllByTestId('SessionItem')
           .map((row) => row.getAttribute('data-id'))
-      ).toEqual(['a-busy', 'b-new'])
-      // The rest stay in their repos.
-      expect(screen.getByTestId('Sidebar.otherThreads')).toBeTruthy()
+      ).toEqual(['coord'])
+      expect(within(project).getByTestId('SessionItem.repoTag').textContent).toBe('chat')
     } finally {
+      useProfile.setState({ chatDir: '' })
       useSessionStore.setState({ sessionRefs: {}, sessionLinks: {} })
     }
   })

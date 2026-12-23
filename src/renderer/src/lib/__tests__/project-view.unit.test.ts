@@ -2,7 +2,13 @@ import { describe, it, expect } from 'vitest'
 import type { SessionLinkInfo } from '../../../../shared/session-links'
 import type { DirectoryGroup, SessionInfo } from '../../../../shared/types'
 import type { ProjectFolder, ProjectFolders } from '../project-folders'
-import { autoProjectRoots, buildProjectView, projectAssignments } from '../project-view'
+import {
+  autoProjectRoots,
+  buildProjectView,
+  coordinatorOf,
+  nestUnderCoordinators,
+  projectAssignments
+} from '../project-view'
 
 const link = (originRef: string): SessionLinkInfo => ({
   originRef,
@@ -146,5 +152,43 @@ describe('autoProjectRoots', () => {
   it('a coordinator already in a project is not offered again', () => {
     const state = folders({ folders: [folder('ms')], sessionAssignments: { coord: 'ms' } })
     expect(autoProjectRoots(dirs, state, family, 0)).toEqual([])
+  })
+})
+
+describe('coordinatorOf', () => {
+  it('is the topmost starter in the list, skipping starters that are not in it', () => {
+    const ids = new Set(['coord', 'front', 'api'])
+    expect(coordinatorOf('api', ids, family)).toBe('coord')
+    expect(coordinatorOf('api', new Set(['api', 'front']), family)).toBe('front')
+    expect(coordinatorOf('api', new Set(['api', 'coord']), family)).toBe('coord')
+    expect(coordinatorOf('coord', ids, family)).toBeNull()
+    expect(coordinatorOf('lonely', ids, family)).toBeNull()
+  })
+})
+
+describe('nestUnderCoordinators', () => {
+  const list = [front, coordinator, api, lonely]
+  const shape = (open: ReadonlySet<string>): [string, number, number, boolean][] =>
+    nestUnderCoordinators(list, family, open).map((r) => [
+      r.info.sessionId,
+      r.depth,
+      r.memberCount,
+      r.collapsed
+    ])
+
+  it('folds every thread a coordinator started under it, however far down', () => {
+    expect(shape(new Set())).toEqual([
+      ['coord', 0, 2, true],
+      ['lonely', 0, 0, false]
+    ])
+  })
+
+  it('an opened coordinator lists its threads one level in, newest first', () => {
+    expect(shape(new Set(['coord']))).toEqual([
+      ['coord', 0, 2, false],
+      ['front', 1, 0, false],
+      ['api', 1, 0, false],
+      ['lonely', 0, 0, false]
+    ])
   })
 })

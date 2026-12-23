@@ -11,7 +11,7 @@
  */
 import type { DirectoryGroup, SessionInfo } from '../../../shared/types'
 import type { ProjectFolder, ProjectFolders } from './project-folders'
-import { originLinkOf, startedLinksOf, type LinkState } from './session-links'
+import { originLinkOf, startedLinksOf, type GroupedRow, type LinkState } from './session-links'
 
 export interface ProjectGroup {
   folder: ProjectFolder
@@ -181,4 +181,66 @@ function descendantsOf(
     }
   }
   return out
+}
+
+/**
+ * The topmost session up `sessionId`'s start chain that is in `ids`, or null when no
+ * session that started it (directly or further up) is.
+ */
+export function coordinatorOf(
+  sessionId: string,
+  ids: ReadonlySet<string>,
+  links: LinkState
+): string | null {
+  let top: string | null = null
+  const seen = new Set([sessionId])
+  let at = originLinkOf(links, sessionId)?.originId ?? null
+  while (at && !seen.has(at) && seen.size < MAX_CHAIN) {
+    seen.add(at)
+    if (ids.has(at)) top = at
+    at = originLinkOf(links, at)?.originId ?? null
+  }
+  return top
+}
+
+/**
+ * A project's threads laid out under their coordinators: a thread started (directly or
+ * further down) by another thread in the list sits one level under the topmost such
+ * thread, newest first. A coordinator carries the count and starts folded; `open` holds
+ * the ones the user unfolded. Threads nothing in the list started keep the order given.
+ */
+export function nestUnderCoordinators<T extends { sessionId: string; lastActivityAt: number }>(
+  sessions: readonly T[],
+  links: LinkState,
+  open: ReadonlySet<string>
+): GroupedRow<T>[] {
+  const ids = new Set(sessions.map((s) => s.sessionId))
+  const members = new Map<string, T[]>()
+  const nested = new Set<string>()
+  for (const s of sessions) {
+    const head = coordinatorOf(s.sessionId, ids, links)
+    if (!head) continue
+    members.set(head, [...(members.get(head) ?? []), s])
+    nested.add(s.sessionId)
+  }
+  const out: GroupedRow<T>[] = []
+  for (const s of sessions) {
+    if (nested.has(s.sessionId)) continue
+    const kids = [...(members.get(s.sessionId) ?? [])].sort(
+      (a, b) => b.lastActivityAt - a.lastActivityAt
+    )
+    const collapsed = kids.length > 0 && !open.has(s.sessionId)
+    out.push({ info: s, depth: 0, memberCount: kids.length, collapsed })
+    if (collapsed) continue
+    for (const kid of kids) out.push({ info: kid, depth: 1, memberCount: 0, collapsed: false })
+  }
+  return out
+}
+
+/** Does any of these threads run outside the chat folder? Such a project lists in the Code tab. */
+export function hasCodeThread(
+  sessions: readonly SessionInfo[],
+  isChatCwd: (cwd: string) => boolean
+): boolean {
+  return sessions.some((s) => !isChatCwd(s.cwd))
 }
